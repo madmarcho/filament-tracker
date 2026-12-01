@@ -372,11 +372,36 @@
                         <label class="block text-xs font-semibold text-slate-300 mb-1">
                             4. Kolor <span class="text-red-400">*</span>
                         </label>
-                        <div class="flex items-center gap-2">
-                            <input type="color" id="formColorHex" value="#3b82f6" title="Wybierz barwę do wizualizacji"
-                                class="w-10 h-9.5 rounded-lg border border-slate-700 bg-transparent cursor-pointer p-0.5">
-                            <input type="text" id="formColorName" required placeholder="Nazwa koloru, np. Czarny, Ruby Red"
-                                class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-cyan-500">
+                        <div class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <input type="color" id="formColorHex" value="#3b82f6" title="Wybierz barwę do wizualizacji"
+                                    class="w-10 h-9.5 rounded-lg border border-slate-700 bg-transparent cursor-pointer p-0.5 flex-shrink-0">
+                                <input type="text" id="formColorName" required placeholder="Nazwa koloru, np. Czarny, Ruby Red"
+                                    class="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-3 py-2 text-sm focus:outline-none focus:border-cyan-500">
+                            </div>
+
+                            <!-- Wartości RGB (obsługa wklejania "R, G, B" za jednym razem) + HEX -->
+                            <div class="flex items-center gap-1.5" title="Możesz wkleić np. 116, 80, 54 lub rgb(116, 80, 54) w dowolne pole RGB">
+                                <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 focus-within:border-cyan-500 flex-1 min-w-0">
+                                    <span class="text-[10px] font-bold text-red-400 mr-1.5 select-none">R</span>
+                                    <input type="text" id="formColorR" inputmode="numeric" placeholder="59"
+                                        class="w-full bg-transparent text-xs font-mono text-slate-200 focus:outline-none text-center">
+                                </div>
+                                <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 focus-within:border-cyan-500 flex-1 min-w-0">
+                                    <span class="text-[10px] font-bold text-emerald-400 mr-1.5 select-none">G</span>
+                                    <input type="text" id="formColorG" inputmode="numeric" placeholder="130"
+                                        class="w-full bg-transparent text-xs font-mono text-slate-200 focus:outline-none text-center">
+                                </div>
+                                <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 focus-within:border-cyan-500 flex-1 min-w-0">
+                                    <span class="text-[10px] font-bold text-blue-400 mr-1.5 select-none">B</span>
+                                    <input type="text" id="formColorB" inputmode="numeric" placeholder="246"
+                                        class="w-full bg-transparent text-xs font-mono text-slate-200 focus:outline-none text-center">
+                                </div>
+                                <div class="flex items-center bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 focus-within:border-cyan-500 w-24 flex-shrink-0">
+                                    <input type="text" id="formColorHexText" placeholder="#3B82F6" title="Kod HEX lub wklej R, G, B"
+                                        class="w-full bg-transparent text-xs font-mono text-slate-300 focus:outline-none text-center uppercase">
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -758,6 +783,6 @@
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- Skrypty aplikacji -->
-    <script src="app.js?v=20261201b"></script>
+    <script src="app.js?v=20261201c"></script>
 </body>
 </html>

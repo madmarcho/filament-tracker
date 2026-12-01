@@ -253,8 +253,11 @@ function initEventListeners() {
         }
     });
 
-    // Wyszukiwarka katalogu SpoolmanDB w modalu
+    // Wyszukiwarka katalogu w modalu
     initCatalogSearch();
+
+    // Synchronizacja pól koloru (próbnik HEX <-> pola R, G, B + wklejanie "R, G, B")
+    initColorRgbInputs();
 }
 
 function setViewMode(mode) {
@@ -836,7 +839,7 @@ function openFilamentModal(id = null, isDuplicate = false) {
         document.getElementById('formMaterial').value = item.material || '';
         document.getElementById('formVersion').value = item.version || '';
         document.getElementById('formColorName').value = item.color_name || '';
-        document.getElementById('formColorHex').value = item.color_hex || '#3b82f6';
+        syncColorInputsFromHex(item.color_hex || '#3b82f6');
         document.getElementById('formLocation').value = item.location || '';
         const amsSelect = document.getElementById('formAmsSlot');
         if (amsSelect) amsSelect.value = isDuplicate ? '' : (item.ams_slot || '');
@@ -849,7 +852,7 @@ function openFilamentModal(id = null, isDuplicate = false) {
         document.getElementById('formNotes').value = item.notes || '';
     } else {
         document.getElementById('filamentId').value = '';
-        document.getElementById('formColorHex').value = '#3b82f6';
+        syncColorInputsFromHex('#3b82f6');
         const amsSelect = document.getElementById('formAmsSlot');
         if (amsSelect) amsSelect.value = '';
         document.getElementById('formWeightTotal').value = 1000;
@@ -1847,7 +1850,7 @@ function applyCatalogItem(index) {
     document.getElementById('formMaterial').value = item.material || '';
     document.getElementById('formVersion').value = item.version || '';
     document.getElementById('formColorName').value = item.color_name || '';
-    document.getElementById('formColorHex').value = item.color_hex || '#3b82f6';
+    syncColorInputsFromHex(item.color_hex || '#3b82f6');
     if (item.weight_total) {
         const isEdit = Boolean(document.getElementById('filamentId').value);
         document.getElementById('formWeightTotal').value = item.weight_total;
@@ -1989,4 +1992,187 @@ function initCatalogSearch() {
             }
         }, 300);
     });
+}
+
+// ------------------------------------------------------------------------------
+// Synchronizacja koloru HEX <-> RGB (w tym wklejanie "R, G, B" za jednym razem)
+// ------------------------------------------------------------------------------
+function clampColorByte(value) {
+    const n = parseInt(value, 10);
+    if (Number.isNaN(n)) return 0;
+    return Math.max(0, Math.min(255, n));
+}
+
+function hexToRgb(hexColor) {
+    let hex = String(hexColor || '').trim().replace(/^#/, '');
+    if (hex.length === 3 && /^[0-9a-fA-F]{3}$/.test(hex)) {
+        hex = hex.split('').map((c) => c + c).join('');
+    }
+    if (!/^[0-9a-fA-F]{6}$/.test(hex)) {
+        hex = '3b82f6';
+    }
+    return {
+        r: parseInt(hex.substring(0, 2), 16),
+        g: parseInt(hex.substring(2, 4), 16),
+        b: parseInt(hex.substring(4, 6), 16),
+        hex: `#${hex.toLowerCase()}`
+    };
+}
+
+function rgbToHex(r, g, b) {
+    const toHex = (n) => clampColorByte(n).toString(16).padStart(2, '0');
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/**
+ * Rozpoznaje wklejone wartości koloru:
+ * - "116, 80, 54", "116,80,54", "116; 80; 54", "116 80 54", "rgb(116, 80, 54)"
+ * - "#745036", "745036", "#f80"
+ */
+function parsePastedColor(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text) return null;
+
+    // 1. Format RGB z 3 liczbami (przecinki, średniki, spacje, taby lub rgb(...))
+    const rgbMatch = text.match(/^(?:rgba?\s*\(\s*)?(\d{1,3})\s*[,;\s]\s*(\d{1,3})\s*[,;\s]\s*(\d{1,3})(?:\s*[,;/]\s*[\d.%]+)?\s*\)?$/i);
+    if (rgbMatch) {
+        const r = clampColorByte(rgbMatch[1]);
+        const g = clampColorByte(rgbMatch[2]);
+        const b = clampColorByte(rgbMatch[3]);
+        return { r, g, b, hex: rgbToHex(r, g, b) };
+    }
+
+    // 2. Format HEX (#RRGGBB, RRGGBB lub #RGB)
+    const hexMatch = text.match(/^#?([0-9a-fA-F]{6})$/) || text.match(/^#([0-9a-fA-F]{3})$/);
+    if (hexMatch) {
+        return hexToRgb(hexMatch[1]);
+    }
+
+    return null;
+}
+
+function syncColorInputsFromHex(hexValue) {
+    const { r, g, b, hex } = hexToRgb(hexValue);
+    const picker = document.getElementById('formColorHex');
+    const rInput = document.getElementById('formColorR');
+    const gInput = document.getElementById('formColorG');
+    const bInput = document.getElementById('formColorB');
+    const hexText = document.getElementById('formColorHexText');
+
+    if (picker) picker.value = hex;
+    if (rInput) rInput.value = String(r);
+    if (gInput) gInput.value = String(g);
+    if (bInput) bInput.value = String(b);
+    if (hexText && document.activeElement !== hexText) {
+        hexText.value = hex.toUpperCase();
+    }
+}
+
+function syncColorFromRgbInputs() {
+    const rInput = document.getElementById('formColorR');
+    const gInput = document.getElementById('formColorG');
+    const bInput = document.getElementById('formColorB');
+    if (!rInput || !gInput || !bInput) return;
+
+    const r = clampColorByte(rInput.value);
+    const g = clampColorByte(gInput.value);
+    const b = clampColorByte(bInput.value);
+    const hex = rgbToHex(r, g, b);
+
+    const picker = document.getElementById('formColorHex');
+    const hexText = document.getElementById('formColorHexText');
+    if (picker) picker.value = hex;
+    if (hexText) hexText.value = hex.toUpperCase();
+}
+
+function initColorRgbInputs() {
+    const picker = document.getElementById('formColorHex');
+    const rInput = document.getElementById('formColorR');
+    const gInput = document.getElementById('formColorG');
+    const bInput = document.getElementById('formColorB');
+    const hexText = document.getElementById('formColorHexText');
+    if (!picker || !rInput || !gInput || !bInput) return;
+
+    const rgbInputs = [rInput, gInput, bInput];
+
+    // Zmiana próbnika -> aktualizacja R, G, B i HEX
+    picker.addEventListener('input', (e) => {
+        syncColorInputsFromHex(e.target.value);
+    });
+
+    const handleMultiPaste = (rawText, e = null) => {
+        const parsed = parsePastedColor(rawText);
+        if (!parsed) return false;
+        if (e) e.preventDefault();
+
+        rInput.value = String(parsed.r);
+        gInput.value = String(parsed.g);
+        bInput.value = String(parsed.b);
+        picker.value = parsed.hex;
+        if (hexText) hexText.value = parsed.hex.toUpperCase();
+
+        showToast(`Ustawiono kolor RGB(${parsed.r}, ${parsed.g}, ${parsed.b}) → ${parsed.hex.toUpperCase()}`, 'success', 2500);
+        return true;
+    };
+
+    // Obsługa wpisywania i wklejania "R, G, B" w dowolnej z trzech komórek
+    rgbInputs.forEach((input) => {
+        input.addEventListener('paste', (e) => {
+            const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+            handleMultiPaste(pasted, e);
+        });
+
+        input.addEventListener('input', () => {
+            // Obsługa wklejenia bez zdarzenia paste (np. niektóre klawiatury mobilne)
+            if (/[,;\s#]/.test(input.value)) {
+                if (handleMultiPaste(input.value)) return;
+            }
+            const digitsOnly = input.value.replace(/\D/g, '');
+            if (input.value !== digitsOnly) {
+                input.value = digitsOnly;
+            }
+            if (digitsOnly !== '') {
+                const clamped = clampColorByte(digitsOnly);
+                if (Number(digitsOnly) > 255) {
+                    input.value = String(clamped);
+                }
+            }
+            syncColorFromRgbInputs();
+        });
+
+        input.addEventListener('blur', () => {
+            input.value = String(clampColorByte(input.value));
+            syncColorFromRgbInputs();
+        });
+
+        // Zaznacz wartość po kliknięciu, aby łatwo było wkleić nową
+        input.addEventListener('focus', () => input.select());
+    });
+
+    // Pole tekstowe HEX (również akceptuje wklejenie HEX lub "R, G, B")
+    if (hexText) {
+        hexText.addEventListener('paste', (e) => {
+            const pasted = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+            handleMultiPaste(pasted, e);
+        });
+
+        hexText.addEventListener('input', () => {
+            const parsed = parsePastedColor(hexText.value);
+            if (parsed) {
+                picker.value = parsed.hex;
+                rInput.value = String(parsed.r);
+                gInput.value = String(parsed.g);
+                bInput.value = String(parsed.b);
+            }
+        });
+
+        hexText.addEventListener('blur', () => {
+            const parsed = parsePastedColor(hexText.value);
+            syncColorInputsFromHex(parsed ? parsed.hex : picker.value);
+        });
+
+        hexText.addEventListener('focus', () => hexText.select());
+    }
+
+    syncColorInputsFromHex(picker.value);
 }
