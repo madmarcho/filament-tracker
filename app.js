@@ -1706,6 +1706,7 @@ async function executeRestore() {
 function formatAmsSlotLabel(slot) {
     if (!slot) return '';
     if (slot === 'EXTERNAL') return 'Zewnętrzna';
+    if (slot === 'AMS_HT') return 'AMS HT';
     const match = /^AMS(\d+)_(\d+)$/.exec(slot);
     if (match) return `AMS ${match[1]} #${match[2]}`;
     return slot;
