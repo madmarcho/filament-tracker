@@ -1742,11 +1742,35 @@ function get3dFilamentProfilesQuery(customQuery = '') {
     ].filter(Boolean).join(' ');
 }
 
-function open3dFilamentProfiles(customQuery = '') {
-    const q = get3dFilamentProfilesQuery(customQuery);
-    const targetUrl = q
+function build3dFilamentProfilesUrl(query = '') {
+    const q = String(query || '').trim();
+    return q
         ? `https://3dfilamentprofiles.com/filaments?search=${encodeURIComponent(q)}`
         : 'https://3dfilamentprofiles.com/filaments';
+}
+
+function prepare3dFilamentProfilesLink(anchorEl, customQuery = '') {
+    const q = get3dFilamentProfilesQuery(customQuery);
+    const targetUrl = build3dFilamentProfilesUrl(q);
+
+    if (anchorEl && anchorEl.tagName === 'A') {
+        anchorEl.href = targetUrl;
+    }
+
+    if (q && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(q).catch(() => {});
+    }
+
+    if (q) {
+        showToast(`Otwarto 3dfilamentprofiles.com — frazę „${q}” skopiowano do schowka (Ctrl+V).`, 'info', 4500);
+    } else {
+        showToast('Otwarto katalog 3dfilamentprofiles.com w nowej karcie.', 'info', 3000);
+    }
+}
+
+function open3dFilamentProfiles(customQuery = '') {
+    const q = get3dFilamentProfilesQuery(customQuery);
+    const targetUrl = build3dFilamentProfilesUrl(q);
 
     if (q && navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(q).catch(() => {});
@@ -1851,17 +1875,18 @@ function applyCatalogItem(index) {
 }
 
 function render3dFilamentProfilesFallback(query, isEmptyState = false) {
+    const href = escapeHtml(build3dFilamentProfilesUrl(query));
     if (isEmptyState) {
         return `
             <div class="p-3 space-y-2.5 bg-slate-900/95">
                 <div class="text-xs text-slate-400">
                     Nie znaleziono dopasowań w <strong class="text-slate-300">Open Filament DB</strong>, <strong class="text-slate-300">SpoolmanDB</strong> ani <strong class="text-slate-300">FilamentColors.xyz</strong>.
                 </div>
-                <button type="button" onclick="open3dFilamentProfiles()"
+                <a href="${href}" target="_blank" rel="noopener noreferrer" onclick="prepare3dFilamentProfilesLink(this)"
                     class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition-colors">
                     <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
                     <span>Szukaj „${escapeHtml(query)}” na 3dfilamentprofiles.com i uzupełnij ręcznie</span>
-                </button>
+                </a>
             </div>
         `;
     }
@@ -1869,11 +1894,11 @@ function render3dFilamentProfilesFallback(query, isEmptyState = false) {
     return `
         <div class="px-3 py-2 bg-slate-950/90 flex flex-wrap items-center justify-between gap-2 sticky bottom-0 border-t border-slate-800">
             <span class="text-[11px] text-slate-400">Nie widzisz tego koloru lub serii?</span>
-            <button type="button" onclick="open3dFilamentProfiles()"
+            <a href="${href}" target="_blank" rel="noopener noreferrer" onclick="prepare3dFilamentProfilesLink(this)"
                 class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold transition-colors">
                 <span>Sprawdź na 3dfilamentprofiles.com</span>
                 <i data-lucide="external-link" class="w-3 h-3"></i>
-            </button>
+            </a>
         </div>
     `;
 }
