@@ -1714,6 +1714,52 @@ function formatAmsSlotLabel(slot) {
 
 let catalogResultsCache = [];
 let offlineCatalogCache = null;
+let catalogSearchSeq = 0;
+
+function getCatalogSourceBadge(source, sourceLabel) {
+    const label = sourceLabel || 'Katalog';
+    if (source === 'ofd') {
+        return `<span class="text-[10px] px-1.5 py-0.5 rounded-md font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">${escapeHtml(label)}</span>`;
+    }
+    if (source === 'filamentcolors') {
+        return `<span class="text-[10px] px-1.5 py-0.5 rounded-md font-medium bg-violet-500/15 text-violet-300 border border-violet-500/30 whitespace-nowrap">${escapeHtml(label)}</span>`;
+    }
+    return `<span class="text-[10px] px-1.5 py-0.5 rounded-md font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 whitespace-nowrap">${escapeHtml(label)}</span>`;
+}
+
+function get3dFilamentProfilesQuery(customQuery = '') {
+    const direct = String(customQuery || '').trim();
+    if (direct) return direct;
+
+    const searchInput = document.getElementById('catalogSearchInput')?.value?.trim() || '';
+    if (searchInput) return searchInput;
+
+    return [
+        document.getElementById('formManufacturer')?.value?.trim(),
+        document.getElementById('formMaterial')?.value?.trim(),
+        document.getElementById('formVersion')?.value?.trim(),
+        document.getElementById('formColorName')?.value?.trim()
+    ].filter(Boolean).join(' ');
+}
+
+function open3dFilamentProfiles(customQuery = '') {
+    const q = get3dFilamentProfilesQuery(customQuery);
+    const targetUrl = q
+        ? `https://3dfilamentprofiles.com/filaments?search=${encodeURIComponent(q)}`
+        : 'https://3dfilamentprofiles.com/filaments';
+
+    if (q && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(q).catch(() => {});
+    }
+
+    window.open(targetUrl, '_blank', 'noopener,noreferrer');
+
+    if (q) {
+        showToast(`Otwarto 3dfilamentprofiles.com — frazę „${q}” skopiowano do schowka (Ctrl+V).`, 'info', 4500);
+    } else {
+        showToast('Otwarto katalog 3dfilamentprofiles.com w nowej karcie.', 'info', 3000);
+    }
+}
 
 async function searchSpoolmanCatalog(query) {
     if (state.isOnline) {
@@ -1726,7 +1772,7 @@ async function searchSpoolmanCatalog(query) {
         return await res.json();
     }
 
-    // Tryb offline/demo: bezpośrednie pobranie z GitHub Pages SpoolmanDB
+    // Tryb offline/demo: bezpośrednie pobranie ze SpoolmanDB (GitHub Pages)
     if (!offlineCatalogCache) {
         const res = await fetch('https://donkie.github.io/SpoolmanDB/filaments.json');
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -1734,6 +1780,7 @@ async function searchSpoolmanCatalog(query) {
     }
 
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const compactTerms = terms.join('').replace(/[^a-z0-9]+/g, '');
     const fmtTemp = (range, single) => {
         if (Array.isArray(range) && range.length >= 2) {
             return range[0] === range[1] ? String(range[0]) : `${range[0]}-${range[1]}`;
@@ -1744,7 +1791,9 @@ async function searchSpoolmanCatalog(query) {
     return offlineCatalogCache
         .filter((item) => {
             const hay = `${item.manufacturer || ''} ${item.material || ''} ${item.name || ''} ${item.finish || ''}`.toLowerCase();
-            return terms.every((t) => hay.includes(t));
+            if (terms.every((t) => hay.includes(t))) return true;
+            const compactHay = hay.replace(/[^a-z0-9]+/g, '');
+            return compactTerms.length >= 3 && compactHay.includes(compactTerms);
         })
         .slice(0, 25)
         .map((item) => {
@@ -1758,7 +1807,10 @@ async function searchSpoolmanCatalog(query) {
                 weight_total: item.weight ?? 1000,
                 weight_spool: item.spool_weight ?? null,
                 temp_nozzle: fmtTemp(item.extruder_temp_range, item.extruder_temp),
-                temp_bed: fmtTemp(item.bed_temp_range, item.bed_temp)
+                temp_bed: fmtTemp(item.bed_temp_range, item.bed_temp),
+                td: null,
+                source: 'spoolmandb',
+                source_label: 'SpoolmanDB'
             };
         });
 }
@@ -1769,9 +1821,7 @@ function applyCatalogItem(index) {
 
     document.getElementById('formManufacturer').value = item.manufacturer || '';
     document.getElementById('formMaterial').value = item.material || '';
-    if (item.version) {
-        document.getElementById('formVersion').value = item.version;
-    }
+    document.getElementById('formVersion').value = item.version || '';
     document.getElementById('formColorName').value = item.color_name || '';
     document.getElementById('formColorHex').value = item.color_hex || '#3b82f6';
     if (item.weight_total) {
@@ -1796,7 +1846,36 @@ function applyCatalogItem(index) {
         resultsEl.innerHTML = '';
         resultsEl.classList.add('hidden');
     }
-    showToast(`Uzupełniono dane: ${item.manufacturer} ${item.material} (${item.color_name})`, 'success');
+    const sourceInfo = item.source_label ? ` (${item.source_label})` : '';
+    showToast(`Uzupełniono dane${sourceInfo}: ${item.manufacturer} ${item.material} — ${item.color_name}`, 'success');
+}
+
+function render3dFilamentProfilesFallback(query, isEmptyState = false) {
+    if (isEmptyState) {
+        return `
+            <div class="p-3 space-y-2.5 bg-slate-900/95">
+                <div class="text-xs text-slate-400">
+                    Nie znaleziono dopasowań w <strong class="text-slate-300">Open Filament DB</strong>, <strong class="text-slate-300">SpoolmanDB</strong> ani <strong class="text-slate-300">FilamentColors.xyz</strong>.
+                </div>
+                <button type="button" onclick="open3dFilamentProfiles()"
+                    class="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition-colors">
+                    <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                    <span>Szukaj „${escapeHtml(query)}” na 3dfilamentprofiles.com i uzupełnij ręcznie</span>
+                </button>
+            </div>
+        `;
+    }
+
+    return `
+        <div class="px-3 py-2 bg-slate-950/90 flex flex-wrap items-center justify-between gap-2 sticky bottom-0 border-t border-slate-800">
+            <span class="text-[11px] text-slate-400">Nie widzisz tego koloru lub serii?</span>
+            <button type="button" onclick="open3dFilamentProfiles()"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold transition-colors">
+                <span>Sprawdź na 3dfilamentprofiles.com</span>
+                <i data-lucide="external-link" class="w-3 h-3"></i>
+            </button>
+        </div>
+    `;
 }
 
 function initCatalogSearch() {
@@ -1810,6 +1889,7 @@ function initCatalogSearch() {
         const query = input.value.trim();
 
         if (query.length < 2) {
+            catalogSearchSeq += 1;
             catalogResultsCache = [];
             resultsEl.innerHTML = '';
             resultsEl.classList.add('hidden');
@@ -1817,38 +1897,71 @@ function initCatalogSearch() {
         }
 
         timer = setTimeout(async () => {
+            const reqId = ++catalogSearchSeq;
             resultsEl.classList.remove('hidden');
-            resultsEl.innerHTML = '<div class="px-3 py-2 text-xs text-slate-400">Szukanie w SpoolmanDB...</div>';
+            resultsEl.innerHTML = `
+                <div class="px-3 py-2.5 text-xs text-slate-400 flex items-center gap-2">
+                    <i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin text-cyan-400"></i>
+                    <span>Szukanie w Open Filament DB, SpoolmanDB i FilamentColors.xyz...</span>
+                </div>
+            `;
+            initIcons();
 
             try {
                 const items = await searchSpoolmanCatalog(query);
+                if (reqId !== catalogSearchSeq) return;
                 catalogResultsCache = items;
 
                 if (!items.length) {
-                    resultsEl.innerHTML = '<div class="px-3 py-2 text-xs text-slate-500">Brak dopasowań w SpoolmanDB.</div>';
+                    resultsEl.innerHTML = render3dFilamentProfilesFallback(query, true);
+                    initIcons();
                     return;
                 }
 
-                resultsEl.innerHTML = items.map((item, idx) => `
-                    <button type="button" onclick="applyCatalogItem(${idx})"
-                        class="w-full text-left px-3 py-2 hover:bg-slate-800/80 transition-colors flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-4 h-4 rounded-full color-swatch-ring flex-shrink-0" style="background-color: ${escapeHtml(item.color_hex || '#3b82f6')};"></span>
-                            <div class="min-w-0">
-                                <div class="text-xs font-medium text-slate-200 truncate">
-                                    ${escapeHtml(item.manufacturer)} &bull; ${escapeHtml(item.material)} &bull; ${escapeHtml(item.color_name)}
-                                </div>
-                                <div class="text-[10px] text-slate-400 truncate">
-                                    ${item.temp_nozzle ? `Dysza: ${escapeHtml(item.temp_nozzle)}°C` : ''}${item.temp_bed ? ` | Stół: ${escapeHtml(item.temp_bed)}°C` : ''}${item.weight_spool ? ` | Tara: ${item.weight_spool}g` : ''}
+                const rowsHtml = items.map((item, idx) => {
+                    const details = [];
+                    if (item.temp_nozzle) details.push(`Dysza: ${escapeHtml(item.temp_nozzle)}°C`);
+                    if (item.temp_bed) details.push(`Stół: ${escapeHtml(item.temp_bed)}°C`);
+                    if (item.weight_spool) details.push(`Tara: ${item.weight_spool}g`);
+                    if (item.td != null) details.push(`TD: ${escapeHtml(item.td)}`);
+                    details.push(escapeHtml(item.color_hex || '#3b82f6'));
+
+                    const materialWithVersion = item.version
+                        ? `${escapeHtml(item.material)} (${escapeHtml(item.version)})`
+                        : escapeHtml(item.material);
+
+                    return `
+                        <button type="button" onclick="applyCatalogItem(${idx})"
+                            class="w-full text-left px-3 py-2 hover:bg-slate-800/80 transition-colors flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="w-4 h-4 rounded-full color-swatch-ring flex-shrink-0" style="background-color: ${escapeHtml(item.color_hex || '#3b82f6')};"></span>
+                                <div class="min-w-0">
+                                    <div class="text-xs font-medium text-slate-200 truncate">
+                                        ${escapeHtml(item.manufacturer)} &bull; ${materialWithVersion} &bull; ${escapeHtml(item.color_name)}
+                                    </div>
+                                    <div class="text-[10px] text-slate-400 truncate">
+                                        ${details.join(' | ')}
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        <span class="text-[10px] text-cyan-400 font-semibold flex-shrink-0">Wybierz</span>
-                    </button>
-                `).join('');
+                            <div class="flex items-center gap-2 flex-shrink-0">
+                                ${getCatalogSourceBadge(item.source, item.source_label)}
+                                <span class="text-[10px] text-cyan-400 font-semibold hidden sm:inline">Wybierz</span>
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+
+                resultsEl.innerHTML = rowsHtml + render3dFilamentProfilesFallback(query, false);
+                initIcons();
             } catch (err) {
-                resultsEl.innerHTML = `<div class="px-3 py-2 text-xs text-red-400">Błąd wyszukiwania: ${escapeHtml(err.message)}</div>`;
+                if (reqId !== catalogSearchSeq) return;
+                resultsEl.innerHTML = `
+                    <div class="px-3 py-2 text-xs text-red-400">Błąd wyszukiwania: ${escapeHtml(err.message)}</div>
+                    ${render3dFilamentProfilesFallback(query, false)}
+                `;
+                initIcons();
             }
-        }, 280);
+        }, 300);
     });
 }

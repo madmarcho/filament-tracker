@@ -15,7 +15,7 @@ Działa błyskawicznie na komputerze i w telefonie, bez konieczności wpisywania
 6. **Slot AMS** (powiązanie szpuli z gniazdem drukarki, np. `AMS1_1`..`AMS1_4`, `AMS2_1`..`AMS2_4`, `EXTERNAL`)
 
 ### ✨ Funkcje:
-- **Wyszukiwarka katalogu SpoolmanDB (`/api/catalog`):** W formularzu dodawania szpuli wpisz nazwę producenta/materiału/koloru, aby automatycznie pobrać kod HEX, tarę szpuli i zalecane temperatury druku.
+- **Wieloźródłowa wyszukiwarka katalogów (`/api/catalog`):** W formularzu dodawania szpuli wpisz nazwę producenta/materiału/koloru, aby równolegle przeszukać **Open Filament Database**, **SpoolmanDB** i **FilamentColors.xyz** (z oznaczeniem źródła przy każdej pozycji) oraz automatycznie pobrać kod HEX, wersję, tarę szpuli i zalecane temperatury druku. Gdy filamentu brakuje w otwartych bazach, jednym kliknięciem otworzysz wyszukiwanie na **3dfilamentprofiles.com** w nowej karcie.
 - **Integracja z Home Assistant (`/api/ha/consume` i `/api/ha/spools`):** Automatyczne odejmowanie zużytego filamentu (w gramach) po zakończonym wydruku dla szpuli przypisanej do aktywnego slotu AMS.
 - **Wskaźnik wagi:** Pasek postępu ile gramów filamentu zostało na szpuli.
 - **Minikalkulator wagi:** Połóż szpulę na wadze kuchennej i wpisz wagę brutto – aplikacja sama odejmie wagę pustej szpuli (tarę) i zapisze stan.
