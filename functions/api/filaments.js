@@ -4,15 +4,7 @@
 // POST - Dodaje nowy filament do bazy
 // ==============================================================================
 
-function jsonResponse(data, status = 200) {
-    return new Response(JSON.stringify(data), {
-        status,
-        headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Access-Control-Allow-Origin': '*'
-        }
-    });
-}
+import { ensureAmsSlotColumn, jsonResponse, normalizeAmsSlot } from '../../lib/d1-schema.js';
 
 export async function onRequestGet(context) {
     const { env } = context;
@@ -24,6 +16,7 @@ export async function onRequestGet(context) {
     }
 
     try {
+        await ensureAmsSlotColumn(env.DB);
         const { results } = await env.DB.prepare(
             'SELECT * FROM filaments ORDER BY created_at DESC'
         ).all();
@@ -44,6 +37,7 @@ export async function onRequestPost(context) {
     }
 
     try {
+        await ensureAmsSlotColumn(env.DB);
         const body = await request.json();
 
         if (!body.manufacturer || !body.material || !body.color_name) {
@@ -52,13 +46,14 @@ export async function onRequestPost(context) {
 
         const id = body.id || crypto.randomUUID();
         const createdAt = body.created_at || new Date().toISOString();
+        const amsSlot = normalizeAmsSlot(body.ams_slot);
 
         await env.DB.prepare(`
             INSERT INTO filaments (
                 id, created_at, manufacturer, material, version, color_name, color_hex,
                 location, weight_total, weight_current, weight_spool, temp_nozzle,
-                temp_bed, status, notes
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                temp_bed, status, ams_slot, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
             id,
             createdAt,
@@ -74,6 +69,7 @@ export async function onRequestPost(context) {
             body.temp_nozzle ? String(body.temp_nozzle).trim() : null,
             body.temp_bed ? String(body.temp_bed).trim() : null,
             body.status || 'W użyciu',
+            amsSlot,
             body.notes ? String(body.notes).trim() : null
         ).run();
 
@@ -92,6 +88,7 @@ export async function onRequestPost(context) {
             temp_nozzle: body.temp_nozzle || null,
             temp_bed: body.temp_bed || null,
             status: body.status || 'W użyciu',
+            ams_slot: amsSlot,
             notes: body.notes || null
         };
 

@@ -252,6 +252,9 @@ function initEventListeners() {
             document.getElementById('formWeightCurrent').value = net;
         }
     });
+
+    // Wyszukiwarka katalogu SpoolmanDB w modalu
+    initCatalogSearch();
 }
 
 function setViewMode(mode) {
@@ -289,6 +292,8 @@ function getFilteredFilaments() {
             (item.version || '').toLowerCase().includes(q) ||
             (item.color_name || '').toLowerCase().includes(q) ||
             (item.location || '').toLowerCase().includes(q) ||
+            (item.ams_slot || '').toLowerCase().includes(q) ||
+            formatAmsSlotLabel(item.ams_slot).toLowerCase().includes(q) ||
             (item.notes || '').toLowerCase().includes(q)
         );
     }
@@ -623,6 +628,14 @@ function createCardHtml(f) {
     else if (percentage < 40) progressColor = 'bg-amber-500';
 
     const versionBadge = f.version ? `<span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 text-[10px] font-medium border border-slate-700/80 truncate max-w-[80px]" title="${escapeHtml(f.version)}">${escapeHtml(f.version)}</span>` : '';
+    const amsLabel = formatAmsSlotLabel(f.ams_slot);
+    const amsRow = amsLabel ? `
+                <div class="flex items-center justify-between text-slate-300 gap-1">
+                    <span class="text-slate-500">Slot AMS:</span>
+                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[10px] font-semibold">
+                        ${escapeHtml(amsLabel)}
+                    </span>
+                </div>` : '';
 
     return `
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-3.5 hover:border-slate-700 transition-all flex flex-col justify-between group shadow-sm hover:shadow-cyan-500/5">
@@ -662,6 +675,7 @@ function createCardHtml(f) {
                         <span class="truncate">${escapeHtml(f.location || 'Nieokreślona')}</span>
                     </span>
                 </div>
+                ${amsRow}
                 ${f.temp_nozzle || f.temp_bed ? `
                 <div class="flex items-center justify-between text-slate-400 pt-0.5 text-[10px]">
                     <span class="text-slate-500">Temp:</span>
@@ -718,6 +732,7 @@ function createTableRowHtml(f) {
     const total = f.weight_total || 1000;
     const current = f.weight_current !== undefined ? f.weight_current : total;
     const percentage = Math.round((current / total) * 100);
+    const amsLabel = formatAmsSlotLabel(f.ams_slot);
 
     return `
     <tr class="hover:bg-slate-800/40 transition-colors">
@@ -735,10 +750,13 @@ function createTableRowHtml(f) {
             ${f.version ? `<span class="ml-1.5 text-xs text-slate-400">(${escapeHtml(f.version)})</span>` : ''}
         </td>
         <td class="p-4 whitespace-nowrap text-cyan-400">
-            <span class="inline-flex items-center gap-1 text-xs">
-                <i data-lucide="map-pin" class="w-3 h-3"></i>
-                ${escapeHtml(f.location)}
-            </span>
+            <div class="flex items-center gap-1.5">
+                <span class="inline-flex items-center gap-1 text-xs">
+                    <i data-lucide="map-pin" class="w-3 h-3"></i>
+                    ${escapeHtml(f.location)}
+                </span>
+                ${amsLabel ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[10px] font-semibold">${escapeHtml(amsLabel)}</span>` : ''}
+            </div>
         </td>
         <td class="p-4 whitespace-nowrap">
             <span class="text-xs font-semibold ${percentage < 20 ? 'text-red-400' : 'text-slate-200'}">
@@ -800,6 +818,13 @@ function openFilamentModal(id = null, isDuplicate = false) {
     const form = document.getElementById('filamentForm');
     form.reset();
     document.getElementById('calcGrossInput').value = '';
+    const catalogInput = document.getElementById('catalogSearchInput');
+    const catalogResults = document.getElementById('catalogSearchResults');
+    if (catalogInput) catalogInput.value = '';
+    if (catalogResults) {
+        catalogResults.innerHTML = '';
+        catalogResults.classList.add('hidden');
+    }
 
     if (id) {
         const item = state.filaments.find(f => f.id === id);
@@ -813,6 +838,8 @@ function openFilamentModal(id = null, isDuplicate = false) {
         document.getElementById('formColorName').value = item.color_name || '';
         document.getElementById('formColorHex').value = item.color_hex || '#3b82f6';
         document.getElementById('formLocation').value = item.location || '';
+        const amsSelect = document.getElementById('formAmsSlot');
+        if (amsSelect) amsSelect.value = isDuplicate ? '' : (item.ams_slot || '');
         document.getElementById('formWeightTotal').value = item.weight_total || 1000;
         document.getElementById('formWeightCurrent').value = isDuplicate ? (item.weight_total || 1000) : (item.weight_current !== undefined ? item.weight_current : 1000);
         document.getElementById('formWeightSpool').value = item.weight_spool || 220;
@@ -823,6 +850,8 @@ function openFilamentModal(id = null, isDuplicate = false) {
     } else {
         document.getElementById('filamentId').value = '';
         document.getElementById('formColorHex').value = '#3b82f6';
+        const amsSelect = document.getElementById('formAmsSlot');
+        if (amsSelect) amsSelect.value = '';
         document.getElementById('formWeightTotal').value = 1000;
         document.getElementById('formWeightCurrent').value = 1000;
         document.getElementById('formWeightSpool').value = 220;
@@ -849,6 +878,7 @@ async function handleSaveFilament(e) {
         color_name: document.getElementById('formColorName').value.trim(),
         color_hex: document.getElementById('formColorHex').value,
         location: document.getElementById('formLocation').value.trim(),
+        ams_slot: document.getElementById('formAmsSlot')?.value || null,
         weight_total: parseInt(document.getElementById('formWeightTotal').value) || 1000,
         weight_current: parseInt(document.getElementById('formWeightCurrent').value) || 0,
         weight_spool: parseInt(document.getElementById('formWeightSpool').value) || 220,
@@ -1593,6 +1623,7 @@ async function executeRestore() {
                 color_name: String(item.color_name || 'Brak koloru').trim(),
                 color_hex: item.color_hex && item.color_hex.startsWith('#') ? item.color_hex : '#3b82f6',
                 location: String(item.location || 'Domyślna').trim(),
+                ams_slot: item.ams_slot ? String(item.ams_slot).trim() : null,
                 weight_total: parseInt(item.weight_total) || 1000,
                 weight_current: item.weight_current !== undefined ? parseInt(item.weight_current) : 1000,
                 weight_spool: parseInt(item.weight_spool) || 220,
@@ -1667,4 +1698,156 @@ async function executeRestore() {
         restoreLabel.textContent = 'Przywróć dane do bazy';
         initIcons();
     }
+}
+
+// ------------------------------------------------------------------------------
+// Obsługa slotów AMS oraz wyszukiwarki SpoolmanDB
+// ------------------------------------------------------------------------------
+function formatAmsSlotLabel(slot) {
+    if (!slot) return '';
+    if (slot === 'EXTERNAL') return 'Zewnętrzna';
+    const match = /^AMS(\d+)_(\d+)$/.exec(slot);
+    if (match) return `AMS ${match[1]} #${match[2]}`;
+    return slot;
+}
+
+let catalogResultsCache = [];
+let offlineCatalogCache = null;
+
+async function searchSpoolmanCatalog(query) {
+    if (state.isOnline) {
+        const res = await fetch('/api/catalog?q=' + encodeURIComponent(query), {
+            headers: { 'Accept': 'application/json' }
+        });
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+        }
+        return await res.json();
+    }
+
+    // Tryb offline/demo: bezpośrednie pobranie z GitHub Pages SpoolmanDB
+    if (!offlineCatalogCache) {
+        const res = await fetch('https://donkie.github.io/SpoolmanDB/filaments.json');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        offlineCatalogCache = await res.json();
+    }
+
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    const fmtTemp = (range, single) => {
+        if (Array.isArray(range) && range.length >= 2) {
+            return range[0] === range[1] ? String(range[0]) : `${range[0]}-${range[1]}`;
+        }
+        return single != null ? String(single) : '';
+    };
+
+    return offlineCatalogCache
+        .filter((item) => {
+            const hay = `${item.manufacturer || ''} ${item.material || ''} ${item.name || ''} ${item.finish || ''}`.toLowerCase();
+            return terms.every((t) => hay.includes(t));
+        })
+        .slice(0, 25)
+        .map((item) => {
+            const rawHex = item.color_hex || (Array.isArray(item.color_hexes) ? item.color_hexes[0] : null);
+            return {
+                manufacturer: item.manufacturer || '',
+                material: item.material || '',
+                version: item.finish ? String(item.finish) : '',
+                color_name: item.name || '',
+                color_hex: rawHex ? `#${String(rawHex).replace(/^#/, '')}` : '#3b82f6',
+                weight_total: item.weight ?? 1000,
+                weight_spool: item.spool_weight ?? null,
+                temp_nozzle: fmtTemp(item.extruder_temp_range, item.extruder_temp),
+                temp_bed: fmtTemp(item.bed_temp_range, item.bed_temp)
+            };
+        });
+}
+
+function applyCatalogItem(index) {
+    const item = catalogResultsCache[index];
+    if (!item) return;
+
+    document.getElementById('formManufacturer').value = item.manufacturer || '';
+    document.getElementById('formMaterial').value = item.material || '';
+    if (item.version) {
+        document.getElementById('formVersion').value = item.version;
+    }
+    document.getElementById('formColorName').value = item.color_name || '';
+    document.getElementById('formColorHex').value = item.color_hex || '#3b82f6';
+    if (item.weight_total) {
+        const isEdit = Boolean(document.getElementById('filamentId').value);
+        document.getElementById('formWeightTotal').value = item.weight_total;
+        if (!isEdit) {
+            document.getElementById('formWeightCurrent').value = item.weight_total;
+        }
+    }
+    if (item.weight_spool != null) {
+        document.getElementById('formWeightSpool').value = item.weight_spool;
+    }
+    if (item.temp_nozzle) {
+        document.getElementById('formTempNozzle').value = item.temp_nozzle;
+    }
+    if (item.temp_bed) {
+        document.getElementById('formTempBed').value = item.temp_bed;
+    }
+
+    const resultsEl = document.getElementById('catalogSearchResults');
+    if (resultsEl) {
+        resultsEl.innerHTML = '';
+        resultsEl.classList.add('hidden');
+    }
+    showToast(`Uzupełniono dane: ${item.manufacturer} ${item.material} (${item.color_name})`, 'success');
+}
+
+function initCatalogSearch() {
+    const input = document.getElementById('catalogSearchInput');
+    const resultsEl = document.getElementById('catalogSearchResults');
+    if (!input || !resultsEl) return;
+
+    let timer = null;
+    input.addEventListener('input', () => {
+        clearTimeout(timer);
+        const query = input.value.trim();
+
+        if (query.length < 2) {
+            catalogResultsCache = [];
+            resultsEl.innerHTML = '';
+            resultsEl.classList.add('hidden');
+            return;
+        }
+
+        timer = setTimeout(async () => {
+            resultsEl.classList.remove('hidden');
+            resultsEl.innerHTML = '<div class="px-3 py-2 text-xs text-slate-400">Szukanie w SpoolmanDB...</div>';
+
+            try {
+                const items = await searchSpoolmanCatalog(query);
+                catalogResultsCache = items;
+
+                if (!items.length) {
+                    resultsEl.innerHTML = '<div class="px-3 py-2 text-xs text-slate-500">Brak dopasowań w SpoolmanDB.</div>';
+                    return;
+                }
+
+                resultsEl.innerHTML = items.map((item, idx) => `
+                    <button type="button" onclick="applyCatalogItem(${idx})"
+                        class="w-full text-left px-3 py-2 hover:bg-slate-800/80 transition-colors flex items-center justify-between gap-2">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-4 h-4 rounded-full color-swatch-ring flex-shrink-0" style="background-color: ${escapeHtml(item.color_hex || '#3b82f6')};"></span>
+                            <div class="min-w-0">
+                                <div class="text-xs font-medium text-slate-200 truncate">
+                                    ${escapeHtml(item.manufacturer)} &bull; ${escapeHtml(item.material)} &bull; ${escapeHtml(item.color_name)}
+                                </div>
+                                <div class="text-[10px] text-slate-400 truncate">
+                                    ${item.temp_nozzle ? `Dysza: ${escapeHtml(item.temp_nozzle)}°C` : ''}${item.temp_bed ? ` | Stół: ${escapeHtml(item.temp_bed)}°C` : ''}${item.weight_spool ? ` | Tara: ${item.weight_spool}g` : ''}
+                                </div>
+                            </div>
+                        </div>
+                        <span class="text-[10px] text-cyan-400 font-semibold flex-shrink-0">Wybierz</span>
+                    </button>
+                `).join('');
+            } catch (err) {
+                resultsEl.innerHTML = `<div class="px-3 py-2 text-xs text-red-400">Błąd wyszukiwania: ${escapeHtml(err.message)}</div>`;
+            }
+        }, 280);
+    });
 }

@@ -23,8 +23,12 @@ CREATE TABLE IF NOT EXISTS filaments (
     temp_nozzle TEXT,                         -- Zalecana temp. dyszy (np. 210-230)
     temp_bed TEXT,                            -- Zalecana temp. stołu (np. 60-70)
     status TEXT DEFAULT 'W użyciu',           -- Status: 'Nowa', 'W użyciu', 'Końcówka', 'Pusta'
+    ams_slot TEXT,                            -- Powiązany slot AMS (np. AMS1_1..AMS1_4, EXTERNAL)
     notes TEXT                                -- Uwagi, parametry suszenia, flow itp.
 );
+
+-- Jeśli aktualizujesz istniejącą bazę D1, możesz wykonać poniższe polecenie w Console:
+-- ALTER TABLE filaments ADD COLUMN ams_slot TEXT;
 
 -- 2. Indeks przyspieszający sortowanie po dacie dodania
 CREATE INDEX IF NOT EXISTS idx_filaments_created ON filaments(created_at DESC);

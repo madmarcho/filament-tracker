@@ -12,8 +12,11 @@ Działa błyskawicznie na komputerze i w telefonie, bez konieczności wpisywania
 3. **Wersja / Wariant** (np. *Matte, High Speed, Meta, Silk, Galaxy*)
 4. **Kolor** (nazwa koloru + próbnik HEX z automatyczną wizualizacją na liście)
 5. **Lokalizacja** (np. *Półka A, Pudełko próżniowe 2, Suszarka/AMS*)
+6. **Slot AMS** (powiązanie szpuli z gniazdem drukarki, np. `AMS1_1`..`AMS1_4`, `AMS2_1`..`AMS2_4`, `EXTERNAL`)
 
 ### ✨ Funkcje:
+- **Wyszukiwarka katalogu SpoolmanDB (`/api/catalog`):** W formularzu dodawania szpuli wpisz nazwę producenta/materiału/koloru, aby automatycznie pobrać kod HEX, tarę szpuli i zalecane temperatury druku.
+- **Integracja z Home Assistant (`/api/ha/consume` i `/api/ha/spools`):** Automatyczne odejmowanie zużytego filamentu (w gramach) po zakończonym wydruku dla szpuli przypisanej do aktywnego slotu AMS.
 - **Wskaźnik wagi:** Pasek postępu ile gramów filamentu zostało na szpuli.
 - **Minikalkulator wagi:** Połóż szpulę na wadze kuchennej i wpisz wagę brutto – aplikacja sama odejmie wagę pustej szpuli (tarę) i zapisze stan.
 - **Wyszukiwarka i filtry na żywo:** Filtrowanie po wielu producentach, materiałach, kolorach, lokalizacjach i statusie.
@@ -64,3 +67,11 @@ Działa błyskawicznie na komputerze i w telefonie, bez konieczności wpisywania
 2. Otwórz nową wersję na Cloudflare Pages.
 3. Kliknij **„Kopia & Eksport”** &rarr; w sekcji **Awaryjne przywracanie bazy** wybierz pobrany plik `.json` i kliknij **„Przywróć dane do bazy”**.
 4. Gotowe! Wszystkie Twoje szpule są już bezpiecznie w Cloudflare D1.
+
+---
+
+## 🏠 Integracja z Home Assistant (Bambu Lab H2S):
+1. W panelu Cloudflare Pages przejdź do **Settings** &rarr; **Variables and secrets** i dodaj sekret **`HA_API_TOKEN`** (dowolny długi, losowy ciąg znaków).
+2. *(Opcjonalnie)* W konsoli D1 możesz wykonać `ALTER TABLE filaments ADD COLUMN ams_slot TEXT;` — choć aplikacja doda tę kolumnę automatycznie przy pierwszym zapytaniu do API.
+3. W pliku `home_assistant_bambu_h2s.yaml` znajdziesz gotową konfigurację `rest_command` oraz przykładową automatyzację dla Home Assistanta.
+4. W formularzu szpuli na stronie wybierz odpowiedni **Slot AMS** (np. `AMS 1 — Slot 1`) — po zakończeniu wydruku Home Assistant wyśle `POST /api/ha/consume` i automatycznie pomniejszy wagę tej szpuli oraz zaktualizuje jej status.

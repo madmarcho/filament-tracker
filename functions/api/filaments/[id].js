@@ -4,15 +4,7 @@
 // DELETE - Usuwa filament o podanym id z bazy D1
 // ==============================================================================
 
-function jsonResponse(data, status = 200) {
-    return new Response(JSON.stringify(data), {
-        status,
-        headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Access-Control-Allow-Origin': '*'
-        }
-    });
-}
+import { ensureAmsSlotColumn, jsonResponse, normalizeAmsSlot } from '../../../lib/d1-schema.js';
 
 export async function onRequestPut(context) {
     const { params, request, env } = context;
@@ -23,10 +15,11 @@ export async function onRequestPut(context) {
     }
 
     try {
+        await ensureAmsSlotColumn(env.DB);
         const body = await request.json();
 
         // Jeśli to szybka aktualizacja wagi i statusu (quickUpdateWeight)
-        if (body.weight_current !== undefined && Object.keys(body).length <= 3) {
+        if (body.weight_current !== undefined && Object.keys(body).length <= 3 && !body.manufacturer) {
             await env.DB.prepare(`
                 UPDATE filaments SET
                     weight_current = ?,
@@ -56,6 +49,7 @@ export async function onRequestPut(context) {
                 temp_nozzle = ?,
                 temp_bed = ?,
                 status = ?,
+                ams_slot = ?,
                 notes = ?
             WHERE id = ?
         `).bind(
@@ -71,6 +65,7 @@ export async function onRequestPut(context) {
             body.temp_nozzle ? String(body.temp_nozzle).trim() : null,
             body.temp_bed ? String(body.temp_bed).trim() : null,
             body.status || 'W użyciu',
+            normalizeAmsSlot(body.ams_slot),
             body.notes ? String(body.notes).trim() : null,
             id
         ).run();

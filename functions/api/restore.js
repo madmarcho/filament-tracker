@@ -4,15 +4,7 @@
 // Obsługuje tryb 'replace' (zastąpienie) oraz 'merge' (scalenie)
 // ==============================================================================
 
-function jsonResponse(data, status = 200) {
-    return new Response(JSON.stringify(data), {
-        status,
-        headers: {
-            'Content-Type': 'application/json; charset=utf-8',
-            'Access-Control-Allow-Origin': '*'
-        }
-    });
-}
+import { ensureAmsSlotColumn, jsonResponse, normalizeAmsSlot } from '../../lib/d1-schema.js';
 
 export async function onRequestPost(context) {
     const { request, env } = context;
@@ -22,6 +14,7 @@ export async function onRequestPost(context) {
     }
 
     try {
+        await ensureAmsSlotColumn(env.DB);
         const body = await request.json();
         const mode = body.mode || 'replace';
         const items = body.filaments || [];
@@ -32,7 +25,6 @@ export async function onRequestPost(context) {
 
         const statements = [];
 
-        // Jeśli tryb to zastąpienie, najpierw czyścimy tabelę
         if (mode === 'replace') {
             statements.push(env.DB.prepare('DELETE FROM filaments'));
         }
@@ -46,8 +38,8 @@ export async function onRequestPost(context) {
                     INSERT INTO filaments (
                         id, created_at, manufacturer, material, version, color_name, color_hex,
                         location, weight_total, weight_current, weight_spool, temp_nozzle,
-                        temp_bed, status, notes
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        temp_bed, status, ams_slot, notes
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).bind(
                     id,
                     createdAt,
@@ -63,12 +55,12 @@ export async function onRequestPost(context) {
                     item.temp_nozzle ? String(item.temp_nozzle).trim() : null,
                     item.temp_bed ? String(item.temp_bed).trim() : null,
                     item.status || 'W użyciu',
+                    normalizeAmsSlot(item.ams_slot),
                     item.notes ? String(item.notes).trim() : null
                 )
             );
         }
 
-        // Wykonaj partiami po max 100 instrukcji (optymalizacja dla Cloudflare D1 batch)
         const batchSize = 100;
         for (let i = 0; i < statements.length; i += batchSize) {
             const chunk = statements.slice(i, i + batchSize);

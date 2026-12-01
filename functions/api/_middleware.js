@@ -6,6 +6,40 @@
 
 export async function onRequest(context) {
     const { request, env, next } = context;
+    const url = new URL(request.url);
+
+    // Endpointy dla Home Assistanta (/api/ha/*) uwierzytelniane są tokenem Bearer
+    if (url.pathname.startsWith('/api/ha/')) {
+        if (request.method === 'OPTIONS') {
+            return new Response(null, {
+                status: 204,
+                headers: {
+                    'Access-Control-Allow-Origin': '*',
+                    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+                    'Access-Control-Allow-Headers': 'Authorization, Content-Type'
+                }
+            });
+        }
+
+        if (!env.HA_API_TOKEN) {
+            return new Response(JSON.stringify({
+                error: 'Brak zmiennej środowiskowej HA_API_TOKEN w ustawieniach Cloudflare Pages.'
+            }), {
+                status: 503,
+                headers: { 'Content-Type': 'application/json; charset=utf-8' }
+            });
+        }
+
+        const authHeader = request.headers.get('Authorization') || '';
+        if (authHeader === `Bearer ${env.HA_API_TOKEN}`) {
+            return next();
+        }
+
+        return new Response(JSON.stringify({ error: 'Nieprawidłowy lub brakujący token Bearer.' }), {
+            status: 401,
+            headers: { 'Content-Type': 'application/json; charset=utf-8' }
+        });
+    }
 
     // Domyślny login i hasło:
     // Możesz je zmienić poniżej LUB ustawić w panelu Cloudflare Pages (Settings -> Variables and secrets)
