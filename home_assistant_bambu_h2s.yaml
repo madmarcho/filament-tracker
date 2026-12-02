@@ -1,6 +1,6 @@
 # ==============================================================================
 # Konfiguracja Home Assistant dla 3D Filament Tracker + Bambu Lab H2S
-# Urządzenie: H2S_0938BJ660401093 (AMS 1, AMS 2, AMS 128 / HT)
+# Urządzenie: H2S_0938BJ660401093 (AMS 1, AMS 2, AMS 128 / HT, ExternalSpool)
 # ==============================================================================
 
 # 1. Dodaj w pliku secrets.yaml (ten sam token ustaw jako HA_API_TOKEN w Cloudflare Pages):
@@ -17,7 +17,7 @@ rest_command:
       Content-Type: "application/json"
     payload: '{"ams_slot": "{{ ams_slot }}", "grams": {{ grams }}}'
 
-  # Automatyczna synchronizacja stanu wszystkich slotów AMS -> filament.2mtech.pl
+  # Automatyczna synchronizacja stanu wszystkich 10 slotów (AMS 1, AMS 2, AMS HT, External)
   filament_tracker_sync_ams:
     url: "https://filament.2mtech.pl/api/ha/sync-ams"
     method: POST
@@ -34,7 +34,8 @@ rest_command:
         ('AMS2_2', 'sensor.h2s_0938bj660401093_ams_2_slot_2'),
         ('AMS2_3', 'sensor.h2s_0938bj660401093_ams_2_slot_3'),
         ('AMS2_4', 'sensor.h2s_0938bj660401093_ams_2_slot_4'),
-        ('AMS_HT', 'sensor.h2s_0938bj660401093_ams_128_slot_1')
+        ('AMS_HT', 'sensor.h2s_0938bj660401093_ams_128_slot_1'),
+        ('EXTERNAL', 'sensor.h2s_0938bj660401093_externalspool_zewnetrzna_szpula')
       ] %}
       {% set ns = namespace(slots=[]) %}
       {% for slot_key, entity_id in mapping %}
@@ -62,7 +63,7 @@ rest_command:
 # Wklej w UI: Ustawienia -> Automatyzacje -> Utwórz nową -> Edytuj w YAML
 # ==============================================================================
 # alias: "Filament Tracker: Synchronizuj sloty AMS (H2S)"
-# description: "Wysyła stan wszystkich slotów AMS do filament.2mtech.pl po każdej zmianie szpuli/koloru"
+# description: "Wysyła stan wszystkich slotów AMS i szpuli zewnętrznej do filament.2mtech.pl po każdej zmianie"
 # mode: restart
 # trigger:
 #   - platform: state
@@ -76,6 +77,7 @@ rest_command:
 #       - sensor.h2s_0938bj660401093_ams_2_slot_3
 #       - sensor.h2s_0938bj660401093_ams_2_slot_4
 #       - sensor.h2s_0938bj660401093_ams_128_slot_1
+#       - sensor.h2s_0938bj660401093_externalspool_zewnetrzna_szpula
 #   - platform: homeassistant
 #     event: start
 # action:
@@ -84,36 +86,76 @@ rest_command:
 
 # ==============================================================================
 # 4. AUTOMATYZACJA B: Odliczanie zużytego filamentu po zakończonym wydruku
-# UWAGA: Sprawdź dokładne nazwy encji statusu i wagi wydruku w Narzędzia deweloperskie -> Stany
+# Wklej w UI: Ustawienia -> Automatyzacje -> Utwórz nową -> Edytuj w YAML
 # ==============================================================================
 # alias: "Filament Tracker: Odlicz zużyty filament po wydruku (H2S)"
-# description: "Po zakończeniu wydruku na Bambu Lab H2S wysyła zużytą wagę do filament.2mtech.pl"
+# description: "Po zakończeniu wydruku na Bambu Lab H2S wykrywa aktywny slot AMS/External i odejmuje zużytą wagę"
 # mode: single
 # trigger:
 #   - platform: state
-#     entity_id: sensor.h2s_0938bj660401093_current_stage
+#     entity_id: sensor.h2s_0938bj660401093_status_druku
 #     from: "running"
 #     to: "finish"
 # condition:
 #   - condition: numeric_state
-#     entity_id: sensor.h2s_0938bj660401093_print_weight
+#     entity_id: sensor.h2s_0938bj660401093_waga_filamentu
 #     above: 0
 # action:
 #   - variables:
-#       tray_idx: "{{ states('sensor.h2s_0938bj660401093_aktywny_slot') | int(-1) }}"
-#       ams_slot: >
-#         {% if tray_idx in [0, 1, 2, 3] %}
-#           AMS1_{{ tray_idx + 1 }}
-#         {% elif tray_idx in [4, 5, 6, 7] %}
-#           AMS2_{{ tray_idx - 3 }}
-#         {% elif tray_idx == 128 %}
-#           AMS_HT
-#         {% elif tray_idx == 254 %}
-#           EXTERNAL
-#         {% else %}
-#           ""
+#       ams_slot: >-
+#         {% set slot_entities = [
+#           ('AMS1_1', 'sensor.h2s_0938bj660401093_ams_1_slot_1'),
+#           ('AMS1_2', 'sensor.h2s_0938bj660401093_ams_1_slot_2'),
+#           ('AMS1_3', 'sensor.h2s_0938bj660401093_ams_1_slot_3'),
+#           ('AMS1_4', 'sensor.h2s_0938bj660401093_ams_1_slot_4'),
+#           ('AMS2_1', 'sensor.h2s_0938bj660401093_ams_2_slot_1'),
+#           ('AMS2_2', 'sensor.h2s_0938bj660401093_ams_2_slot_2'),
+#           ('AMS2_3', 'sensor.h2s_0938bj660401093_ams_2_slot_3'),
+#           ('AMS2_4', 'sensor.h2s_0938bj660401093_ams_2_slot_4'),
+#           ('AMS_HT', 'sensor.h2s_0938bj660401093_ams_128_slot_1'),
+#           ('EXTERNAL', 'sensor.h2s_0938bj660401093_externalspool_zewnetrzna_szpula')
+#         ] %}
+#         {% set ns = namespace(found='') %}
+#         {# 1. Sprawdź bezpośrednio atrybut active=true na wszystkich 10 slotach AMS/External #}
+#         {% for key, ent in slot_entities %}
+#           {% if ns.found == '' and state_attr(ent, 'active') == true %}
+#             {% set ns.found = key %}
+#           {% endif %}
+#         {% endfor %}
+#         {# 2. Fallback: encja aktywny_slot (indeks liczbowy lub nazwa) #}
+#         {% if ns.found == '' %}
+#           {% set raw_idx = states('sensor.h2s_0938bj660401093_aktywny_slot') | lower %}
+#           {% set idx = raw_idx | int(-1) %}
+#           {% if idx in [0, 1, 2, 3] %}
+#             {% set ns.found = 'AMS1_' ~ (idx + 1) %}
+#           {% elif idx in [4, 5, 6, 7] %}
+#             {% set ns.found = 'AMS2_' ~ (idx - 3) %}
+#           {% elif idx == 128 %}
+#             {% set ns.found = 'AMS_HT' %}
+#           {% elif idx == 254 or 'external' in raw_idx %}
+#             {% set ns.found = 'EXTERNAL' %}
+#           {% endif %}
 #         {% endif %}
-#       grams: "{{ states('sensor.h2s_0938bj660401093_print_weight') | round(0, 'ceil') | int(0) }}"
+#         {# 3. Fallback: atrybut ams_mapping z nazwy zadania (gdy filament zdążył się cofnąć przed finish) #}
+#         {% if ns.found == '' %}
+#           {% set mapping = state_attr('sensor.h2s_0938bj660401093_nazwa_zadania', 'ams_mapping') %}
+#           {% if mapping is iterable and mapping is not string %}
+#             {% for m in mapping %}
+#               {% set mi = m | int(-1) %}
+#               {% if ns.found == '' and mi in [0, 1, 2, 3] %}
+#                 {% set ns.found = 'AMS1_' ~ (mi + 1) %}
+#               {% elif ns.found == '' and mi in [4, 5, 6, 7] %}
+#                 {% set ns.found = 'AMS2_' ~ (mi - 3) %}
+#               {% elif ns.found == '' and mi == 128 %}
+#                 {% set ns.found = 'AMS_HT' %}
+#               {% elif ns.found == '' and mi == 254 %}
+#                 {% set ns.found = 'EXTERNAL' %}
+#               {% endif %}
+#             {% endfor %}
+#           {% endif %}
+#         {% endif %}
+#         {{ ns.found }}
+#       grams: "{{ states('sensor.h2s_0938bj660401093_waga_filamentu') | float(0) | round(0, 'ceil') | int(0) }}"
 #   - if:
 #       - condition: template
 #         value_template: "{{ ams_slot != '' and grams > 0 }}"
