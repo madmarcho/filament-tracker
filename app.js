@@ -6,6 +6,9 @@
 const state = {
     isOnline: false,
     filaments: [],
+    amsSlots: [],
+    amsPullConfigured: false,
+    amsPanelCollapsed: localStorage.getItem('filament_ams_collapsed') === '1',
     viewMode: 'table', // domyślny widok listy (tabela)
     filters: {
         search: '',
@@ -140,6 +143,9 @@ async function connectAndLoad() {
         if (unconfiguredBanner) {
             unconfiguredBanner.classList.add('hidden');
         }
+
+        // Pobierz bieżący stan slotów AMS z D1
+        await loadAmsLiveSlots();
     } catch (err) {
         console.warn('Tryb lokalny / brak endpointu Cloudflare API:', err.message);
         state.isOnline = false;
@@ -593,6 +599,7 @@ function render() {
     updateFilterDropdowns();
     updateFormDatalists();
     updateStats();
+    renderAmsPanel();
     renderFiltered();
 }
 
@@ -2175,4 +2182,349 @@ function initColorRgbInputs() {
     }
 
     syncColorInputsFromHex(picker.value);
+}
+
+// ------------------------------------------------------------------------------
+// Panel: Aktualny stan slotów AMS (Home Assistant — Push + Pull)
+// ------------------------------------------------------------------------------
+async function loadAmsLiveSlots() {
+    if (!state.isOnline) {
+        state.amsSlots = [];
+        return;
+    }
+
+    try {
+        const res = await fetch('/api/ams', { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) return;
+        const data = await res.json();
+        state.amsSlots = Array.isArray(data?.slots) ? data.slots : [];
+        state.amsPullConfigured = Boolean(data?.pull_configured);
+    } catch (err) {
+        console.warn('Nie udało się pobrać stanu AMS:', err.message);
+    }
+}
+
+function toggleAmsPanel() {
+    state.amsPanelCollapsed = !state.amsPanelCollapsed;
+    localStorage.setItem('filament_ams_collapsed', state.amsPanelCollapsed ? '1' : '0');
+    renderAmsPanel();
+}
+
+async function refreshAmsFromHa() {
+    const btn = document.getElementById('btnRefreshAmsFromHa');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i> <span>Synchronizowanie...</span>';
+        initIcons();
+    }
+
+    try {
+        const res = await fetch('/api/ams', {
+            method: 'POST',
+            headers: { 'Accept': 'application/json' }
+        });
+        const data = await res.json().catch(() => ({}));
+
+        if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        state.amsSlots = Array.isArray(data.slots) ? data.slots : [];
+        state.amsPullConfigured = true;
+        await connectAndLoad();
+        showToast(
+            `Zsynchronizowano ${data.synced || 0} slotów z HA (dopasowano: ${data.matched || 0}, do wyboru: ${data.ambiguous || 0}, nowych: ${data.unmatched || 0}).`,
+            'success',
+            5000
+        );
+    } catch (err) {
+        showToast(err.message || 'Błąd synchronizacji z Home Assistant.', 'error', 6000);
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> <span>Synchronizuj z HA</span>';
+            initIcons();
+        }
+    }
+}
+
+async function bindAmsSlotFromUi(slotKey, spoolId) {
+    if (!slotKey) return;
+    try {
+        const res = await fetch('/api/ams', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ slot_key: slotKey, spool_id: spoolId || null })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`);
+        }
+
+        state.amsSlots = Array.isArray(data.slots) ? data.slots : state.amsSlots;
+        await connectAndLoad();
+        showToast(
+            spoolId
+                ? `Przypisano szpulę do slotu ${formatAmsSlotLabel(slotKey)}.`
+                : `Odpięto szpulę ze slotu ${formatAmsSlotLabel(slotKey)}.`,
+            'success'
+        );
+    } catch (err) {
+        showToast('Błąd przypisywania slotu: ' + err.message, 'error');
+    }
+}
+
+function parseAmsProfileGuess(slotName, slotMaterial) {
+    const name = String(slotName || '').trim();
+    const mat = String(slotMaterial || '').trim();
+    if (!name || name.toLowerCase() === 'empty') {
+        return { manufacturer: '', material: mat, version: '' };
+    }
+
+    if (mat) {
+        const escapedMat = mat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const re = new RegExp(`^(.*?)\\b${escapedMat}\\b(.*)$`, 'i');
+        const m = name.match(re);
+        if (m) {
+            return {
+                manufacturer: m[1].trim(),
+                material: mat,
+                version: m[2].trim()
+            };
+        }
+    }
+
+    const parts = name.split(/\s+/);
+    return {
+        manufacturer: parts[0] || '',
+        material: mat || parts[1] || '',
+        version: parts.slice(2).join(' ')
+    };
+}
+
+function openAddModalFromAmsSlot(slotKey) {
+    const slot = state.amsSlots.find((s) => s.slot_key === slotKey);
+    if (!slot) return;
+
+    const guess = parseAmsProfileGuess(slot.name, slot.material);
+    openFilamentModal();
+
+    document.getElementById('formManufacturer').value = guess.manufacturer || '';
+    document.getElementById('formMaterial').value = guess.material || '';
+    document.getElementById('formVersion').value = guess.version || '';
+    syncColorInputsFromHex(slot.color_hex || '#3b82f6');
+    document.getElementById('formLocation').value = formatAmsSlotLabel(slot.slot_key);
+
+    const amsSelect = document.getElementById('formAmsSlot');
+    if (amsSelect) amsSelect.value = slot.slot_key;
+
+    if (slot.nozzle_temp) {
+        document.getElementById('formTempNozzle').value = slot.nozzle_temp;
+    }
+    if (slot.bed_temp) {
+        document.getElementById('formTempBed').value = slot.bed_temp;
+    }
+
+    // Podpowiedz wyszukiwarkę katalogu nazwą z AMS, aby łatwo dobrać dokładną nazwę koloru
+    const catalogInput = document.getElementById('catalogSearchInput');
+    if (catalogInput && slot.name && slot.name !== 'Empty') {
+        catalogInput.value = slot.name;
+    }
+
+    document.getElementById('formColorName')?.focus();
+}
+
+function buildAmsSpoolSelectOptions(slot) {
+    const activeSpools = state.filaments.filter((f) => f.status !== 'Pusta');
+    const candidateSet = new Set(Array.isArray(slot.candidate_ids) ? slot.candidate_ids : []);
+    const candidates = activeSpools.filter((f) => candidateSet.has(f.id));
+    const others = activeSpools.filter((f) => !candidateSet.has(f.id));
+
+    const formatOpt = (f) => {
+        const ver = f.version ? ` ${f.version}` : '';
+        const w = f.weight_current != null ? ` (${f.weight_current}g)` : '';
+        const label = `${f.manufacturer} ${f.material}${ver} — ${f.color_name}${w}`;
+        const selected = slot.matched_spool_id === f.id ? 'selected' : '';
+        return `<option value="${escapeHtml(f.id)}" ${selected}>${escapeHtml(label)}</option>`;
+    };
+
+    let html = '<option value="">— Przypisz szpulę z bazy —</option>';
+    if (candidates.length > 0) {
+        html += `<optgroup label="Sugerowane dopasowania">${candidates.map(formatOpt).join('')}</optgroup>`;
+    }
+    if (others.length > 0) {
+        html += `<optgroup label="Wszystkie aktywne szpule">${others.map(formatOpt).join('')}</optgroup>`;
+    }
+    return html;
+}
+
+function renderAmsPanel() {
+    const section = document.getElementById('amsLiveSection');
+    const body = document.getElementById('amsLiveBody');
+    const grid = document.getElementById('amsSlotsGrid');
+    const summaryBadge = document.getElementById('amsSummaryBadge');
+    const lastSyncEl = document.getElementById('amsLastSyncText');
+    const toggleIcon = document.getElementById('amsToggleIcon');
+    const refreshBtn = document.getElementById('btnRefreshAmsFromHa');
+
+    if (!section || !body || !grid) return;
+
+    // Pokaż panel w trybie online (zawsze, aby można było uruchomić synchronizację z HA)
+    if (!state.isOnline) {
+        section.classList.add('hidden');
+        return;
+    }
+    section.classList.remove('hidden');
+
+    if (refreshBtn) {
+        refreshBtn.title = state.amsPullConfigured
+            ? 'Pobierz aktualny stan wszystkich slotów AMS z Home Assistant'
+            : 'Aby pobierać na żądanie, ustaw HA_URL i HA_LONG_LIVED_TOKEN w Cloudflare Pages (lub użyj automatyzacji Push w HA)';
+    }
+
+    if (state.amsPanelCollapsed) {
+        body.classList.add('hidden');
+        toggleIcon?.classList.add('-rotate-90');
+    } else {
+        body.classList.remove('hidden');
+        toggleIcon?.classList.remove('-rotate-90');
+    }
+
+    if (!state.amsSlots || state.amsSlots.length === 0) {
+        if (summaryBadge) {
+            summaryBadge.className = 'text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700';
+            summaryBadge.textContent = 'Oczekiwanie na synchronizację';
+        }
+        if (lastSyncEl) {
+            lastSyncEl.textContent = state.amsPullConfigured
+                ? 'Kliknij „Synchronizuj z HA”, aby pobrać bieżący stan slotów z drukarki.'
+                : 'Skonfiguruj automatyzację Push w HA lub dodaj HA_URL + HA_LONG_LIVED_TOKEN w Cloudflare Pages.';
+        }
+        grid.innerHTML = `
+            <div class="col-span-full text-xs text-slate-400 bg-slate-950/60 border border-dashed border-slate-800 rounded-xl px-3.5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <span>Brak jeszcze zsynchronizowanego stanu slotów z Home Assistant.</span>
+                <span class="text-[11px] text-slate-500">Po pierwszej synchronizacji pojawią się tu wszystkie sloty AMS 1, AMS 2 i AMS HT.</span>
+            </div>
+        `;
+        initIcons();
+        return;
+    }
+
+    const loaded = state.amsSlots.filter((s) => !s.empty);
+    const matched = loaded.filter((s) => s.matched_spool_id && state.filaments.some((f) => f.id === s.matched_spool_id));
+    const needsAction = loaded.length - matched.length;
+
+    if (summaryBadge) {
+        summaryBadge.className = needsAction > 0
+            ? 'text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30'
+            : 'text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+        summaryBadge.textContent = `${loaded.length}/${state.amsSlots.length} załadowanych • ${matched.length} przypisanych${needsAction > 0 ? ` • ${needsAction} do wyboru` : ''}`;
+    }
+
+    const latestTs = state.amsSlots
+        .map((s) => s.updated_at)
+        .filter(Boolean)
+        .sort()
+        .pop();
+    if (lastSyncEl) {
+        lastSyncEl.textContent = latestTs
+            ? `Ostatnia synchronizacja z HA: ${new Date(latestTs).toLocaleString('pl-PL')}`
+            : 'Zsynchronizowano z Home Assistant';
+    }
+
+    grid.innerHTML = state.amsSlots.map((slot) => {
+        const slotLabel = formatAmsSlotLabel(slot.slot_key);
+
+        if (slot.empty) {
+            return `
+                <div class="p-2.5 rounded-xl bg-slate-950/40 border border-slate-800/70 flex items-center justify-between gap-2 opacity-65">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-4 h-4 rounded-full border border-dashed border-slate-600 flex-shrink-0"></span>
+                        <div class="min-w-0">
+                            <div class="text-[11px] font-semibold text-slate-400">${escapeHtml(slotLabel)}</div>
+                            <div class="text-[10px] text-slate-500">Pusty slot</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        const matchedSpool = slot.matched_spool_id
+            ? state.filaments.find((f) => f.id === slot.matched_spool_id)
+            : null;
+        const swatchColor = slot.color_hex || matchedSpool?.color_hex || '#3b82f6';
+        const activeRing = slot.active ? 'ring-1 ring-emerald-400/60 border-emerald-500/50' : '';
+
+        if (matchedSpool) {
+            const confLabel = slot.match_confidence === 'rfid'
+                ? 'RFID'
+                : slot.match_confidence === 'manual'
+                    ? 'Przypisano'
+                    : 'Auto';
+            const weightLeft = matchedSpool.weight_current != null ? `${matchedSpool.weight_current}g` : '';
+
+            return `
+                <div class="p-2.5 rounded-xl bg-slate-950/80 border border-slate-800 ${activeRing} flex flex-col gap-1.5">
+                    <div class="flex items-center justify-between gap-1.5">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-4 h-4 rounded-full color-swatch-ring flex-shrink-0" style="background-color: ${escapeHtml(swatchColor)};"></span>
+                            <span class="text-[11px] font-bold text-slate-200 truncate">${escapeHtml(slotLabel)}</span>
+                            ${slot.active ? '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" title="Aktywny w drukarce"></span>' : ''}
+                        </div>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 whitespace-nowrap">${confLabel}</span>
+                    </div>
+
+                    <div class="text-[11px] text-slate-300 font-medium truncate" title="${escapeHtml(slot.name)}">
+                        ${escapeHtml(slot.name)}
+                    </div>
+
+                    <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/70 text-[10px]">
+                        <button type="button" onclick="openFilamentModal('${escapeHtml(matchedSpool.id)}')"
+                            class="text-cyan-400 hover:underline truncate text-left" title="Edytuj przypisaną szpulę">
+                            ${escapeHtml(matchedSpool.manufacturer)} • ${escapeHtml(matchedSpool.color_name)}${weightLeft ? ` (${weightLeft})` : ''}
+                        </button>
+                        <button type="button" onclick="bindAmsSlotFromUi('${escapeHtml(slot.slot_key)}', '')" title="Odepnij i wybierz inną szpulę"
+                            class="text-slate-500 hover:text-amber-400 flex-shrink-0">
+                            <i data-lucide="unlink" class="w-3 h-3"></i>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        const isAmbiguous = slot.match_confidence === 'ambiguous';
+        const statusBadge = isAmbiguous
+            ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 whitespace-nowrap">Wybierz</span>'
+            : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 whitespace-nowrap">Brak w bazie</span>';
+
+        return `
+            <div class="p-2.5 rounded-xl bg-slate-950/80 border ${isAmbiguous ? 'border-amber-500/35' : 'border-slate-800'} ${activeRing} flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-1.5">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-4 h-4 rounded-full color-swatch-ring flex-shrink-0" style="background-color: ${escapeHtml(swatchColor)};"></span>
+                        <span class="text-[11px] font-bold text-slate-200 truncate">${escapeHtml(slotLabel)}</span>
+                        ${slot.active ? '<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" title="Aktywny w drukarce"></span>' : ''}
+                    </div>
+                    ${statusBadge}
+                </div>
+
+                <div class="text-[11px] text-slate-300 font-medium truncate" title="${escapeHtml(slot.name)} (${escapeHtml(swatchColor)})">
+                    ${escapeHtml(slot.name)} <span class="text-slate-500 font-mono text-[10px]">${escapeHtml(swatchColor)}</span>
+                </div>
+
+                <div class="flex items-center gap-1.5 pt-1 border-t border-slate-800/70">
+                    <select onchange="if (this.value) bindAmsSlotFromUi('${escapeHtml(slot.slot_key)}', this.value)"
+                        class="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px] text-slate-200 focus:outline-none focus:border-cyan-500">
+                        ${buildAmsSpoolSelectOptions(slot)}
+                    </select>
+                    <button type="button" onclick="openAddModalFromAmsSlot('${escapeHtml(slot.slot_key)}')" title="Dodaj jako nową szpulę z danymi z AMS"
+                        class="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-[10px] font-semibold whitespace-nowrap flex-shrink-0">
+                        + Dodaj
+                    </button>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    initIcons();
 }

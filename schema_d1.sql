@@ -24,11 +24,30 @@ CREATE TABLE IF NOT EXISTS filaments (
     temp_bed TEXT,                            -- Zalecana temp. stołu (np. 60-70)
     status TEXT DEFAULT 'W użyciu',           -- Status: 'Nowa', 'W użyciu', 'Końcówka', 'Pusta'
     ams_slot TEXT,                            -- Powiązany slot AMS (np. AMS1_1..AMS1_4, EXTERNAL)
+    rfid_uid TEXT,                            -- Opcjonalny numer RFID szpuli Bambu Lab (tag_uid z HA)
     notes TEXT                                -- Uwagi, parametry suszenia, flow itp.
 );
 
--- Jeśli aktualizujesz istniejącą bazę D1, możesz wykonać poniższe polecenie w Console:
--- ALTER TABLE filaments ADD COLUMN ams_slot TEXT;
+-- Jeśli aktualizujesz istniejącą bazę D1, aplikacja doda te kolumny i tabelę automatycznie.
+-- Tabela bieżącego stanu slotów AMS zsynchronizowanych z Home Assistant:
+CREATE TABLE IF NOT EXISTS ams_live_slots (
+    slot_key TEXT PRIMARY KEY,
+    entity_id TEXT,
+    empty INTEGER DEFAULT 1,
+    active INTEGER DEFAULT 0,
+    name TEXT,
+    material TEXT,
+    color_hex TEXT,
+    tag_uid TEXT,
+    filament_id TEXT,
+    nozzle_temp TEXT,
+    bed_temp TEXT,
+    remain INTEGER,
+    matched_spool_id TEXT,
+    match_confidence TEXT DEFAULT 'empty',
+    candidate_ids TEXT,
+    updated_at TEXT DEFAULT (datetime('now'))
+);
 
 -- 2. Indeks przyspieszający sortowanie po dacie dodania
 CREATE INDEX IF NOT EXISTS idx_filaments_created ON filaments(created_at DESC);

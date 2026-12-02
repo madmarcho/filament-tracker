@@ -72,6 +72,10 @@ Działa błyskawicznie na komputerze i w telefonie, bez konieczności wpisywania
 
 ## 🏠 Integracja z Home Assistant (Bambu Lab H2S):
 1. W panelu Cloudflare Pages przejdź do **Settings** &rarr; **Variables and secrets** i dodaj sekret **`HA_API_TOKEN`** (dowolny długi, losowy ciąg znaków).
-2. *(Opcjonalnie)* W konsoli D1 możesz wykonać `ALTER TABLE filaments ADD COLUMN ams_slot TEXT;` — choć aplikacja doda tę kolumnę automatycznie przy pierwszym zapytaniu do API.
-3. W pliku `home_assistant_bambu_h2s.yaml` znajdziesz gotową konfigurację `rest_command` oraz przykładową automatyzację dla Home Assistanta.
-4. W formularzu szpuli na stronie wybierz odpowiedni **Slot AMS** (np. `AMS 1 — Slot 1`) — po zakończeniu wydruku Home Assistant wyśle `POST /api/ha/consume` i automatycznie pomniejszy wagę tej szpuli oraz zaktualizuje jej status.
+2. *(Opcjonalnie — dla przycisku „Synchronizuj z HA” bezpośrednio na stronie)* Dodaj w **Variables and secrets** także:
+   - **`HA_URL`** = `https://ha.2mtech.pl`
+   - **`HA_LONG_LIVED_TOKEN`** = długoterminowy token dostępu wygenerowany w profilu Home Assistanta (*Profil → Bezpieczeństwo → Długoterminowe tokeny dostępu*).
+3. Schemat bazy D1 (`ams_slot`, `rfid_uid` oraz tabela `ams_live_slots`) aktualizuje się automatycznie przy pierwszym zapytaniu do API.
+4. W pliku `home_assistant_bambu_h2s.yaml` znajdziesz gotową konfigurację `rest_command` (`filament_tracker_sync_ams` oraz `filament_tracker_consume`) wraz z automatyzacjami dla Twojej H2S:
+   - **Automatyczna synchronizacja AMS (`POST /api/ha/sync-ams`)** — po każdej zmianie szpuli/koloru w AMS 1, AMS 2 lub AMS HT aplikacja sama rozpoznaje szpulę (po RFID, marce, materiale, wersji i kolorze HEX) i aktualizuje jej slot oraz panel **Stan AMS** u góry strony.
+   - **Automatyczne odliczanie wagi (`POST /api/ha/consume`)** — po zakończeniu wydruku odejmuje zużyte gramy z przypisanej szpuli.

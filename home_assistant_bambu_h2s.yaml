@@ -1,5 +1,6 @@
 # ==============================================================================
 # Konfiguracja Home Assistant dla 3D Filament Tracker + Bambu Lab H2S
+# Urządzenie: H2S_0938BJ660401093 (AMS 1, AMS 2, AMS 128 / HT)
 # ==============================================================================
 
 # 1. Dodaj w pliku secrets.yaml (ten sam token ustaw jako HA_API_TOKEN w Cloudflare Pages):
@@ -7,6 +8,7 @@
 
 # 2. Dodaj w pliku configuration.yaml (po zmianie zrestartuj Home Assistanta):
 rest_command:
+  # Automatyczne odejmowanie zużytego filamentu po wydruku
   filament_tracker_consume:
     url: "https://filament.2mtech.pl/api/ha/consume"
     method: POST
@@ -15,46 +17,108 @@ rest_command:
       Content-Type: "application/json"
     payload: '{"ams_slot": "{{ ams_slot }}", "grams": {{ grams }}}'
 
-# 3. Przykładowa automatyzacja (wklej w automations.yaml lub w UI: Ustawienia -> Automatyzacje -> Edytuj w YAML).
-# UWAGA: Zamień `h2s` w nazwach encji na prefiks Twojej drukarki w Home Assistant
-# (sprawdź dokładne ID encji w: Narzędzia deweloperskie -> Stany).
-#
-# Przykładowe mapowanie encji ha-bambulab:
-# - Status wydruku: sensor.h2s_current_stage (lub sensor.h2s_print_status)
-# - Waga wydruku:   sensor.h2s_print_weight
-# - Aktywny slot:   sensor.h2s_active_tray_index (zwykle 0..3 dla AMS 1, 254 dla szpuli zewnętrznej)
-#
+  # Automatyczna synchronizacja stanu wszystkich slotów AMS -> filament.2mtech.pl
+  filament_tracker_sync_ams:
+    url: "https://filament.2mtech.pl/api/ha/sync-ams"
+    method: POST
+    headers:
+      Authorization: !secret filament_tracker_token
+      Content-Type: "application/json"
+    payload: >-
+      {% set mapping = [
+        ('AMS1_1', 'sensor.h2s_0938bj660401093_ams_1_slot_1'),
+        ('AMS1_2', 'sensor.h2s_0938bj660401093_ams_1_slot_2'),
+        ('AMS1_3', 'sensor.h2s_0938bj660401093_ams_1_slot_3'),
+        ('AMS1_4', 'sensor.h2s_0938bj660401093_ams_1_slot_4'),
+        ('AMS2_1', 'sensor.h2s_0938bj660401093_ams_2_slot_1'),
+        ('AMS2_2', 'sensor.h2s_0938bj660401093_ams_2_slot_2'),
+        ('AMS2_3', 'sensor.h2s_0938bj660401093_ams_2_slot_3'),
+        ('AMS2_4', 'sensor.h2s_0938bj660401093_ams_2_slot_4'),
+        ('AMS_HT', 'sensor.h2s_0938bj660401093_ams_128_slot_1')
+      ] %}
+      {% set ns = namespace(slots=[]) %}
+      {% for slot_key, entity_id in mapping %}
+        {% set ns.slots = ns.slots + [{
+          'slot_key': slot_key,
+          'entity_id': entity_id,
+          'state': states(entity_id),
+          'empty': state_attr(entity_id, 'empty'),
+          'active': state_attr(entity_id, 'active'),
+          'name': state_attr(entity_id, 'name'),
+          'type': state_attr(entity_id, 'type'),
+          'color': state_attr(entity_id, 'color'),
+          'tag_uid': state_attr(entity_id, 'tag_uid'),
+          'filament_id': state_attr(entity_id, 'filament_id'),
+          'nozzle_temp_min': state_attr(entity_id, 'nozzle_temp_min'),
+          'nozzle_temp_max': state_attr(entity_id, 'nozzle_temp_max'),
+          'bed_temp': state_attr(entity_id, 'bed_temp'),
+          'remain': state_attr(entity_id, 'remain')
+        }] %}
+      {% endfor %}
+      {{ {'slots': ns.slots} | tojson }}
+
+# ==============================================================================
+# 3. AUTOMATYZACJA A: Automatyczna synchronizacja slotów AMS przy każdej zmianie
+# Wklej w UI: Ustawienia -> Automatyzacje -> Utwórz nową -> Edytuj w YAML
+# ==============================================================================
+# alias: "Filament Tracker: Synchronizuj sloty AMS (H2S)"
+# description: "Wysyła stan wszystkich slotów AMS do filament.2mtech.pl po każdej zmianie szpuli/koloru"
+# mode: restart
+# trigger:
+#   - platform: state
+#     entity_id:
+#       - sensor.h2s_0938bj660401093_ams_1_slot_1
+#       - sensor.h2s_0938bj660401093_ams_1_slot_2
+#       - sensor.h2s_0938bj660401093_ams_1_slot_3
+#       - sensor.h2s_0938bj660401093_ams_1_slot_4
+#       - sensor.h2s_0938bj660401093_ams_2_slot_1
+#       - sensor.h2s_0938bj660401093_ams_2_slot_2
+#       - sensor.h2s_0938bj660401093_ams_2_slot_3
+#       - sensor.h2s_0938bj660401093_ams_2_slot_4
+#       - sensor.h2s_0938bj660401093_ams_128_slot_1
+#   - platform: homeassistant
+#     event: start
+# action:
+#   - delay: "00:00:02"
+#   - action: rest_command.filament_tracker_sync_ams
+
+# ==============================================================================
+# 4. AUTOMATYZACJA B: Odliczanie zużytego filamentu po zakończonym wydruku
+# UWAGA: Sprawdź dokładne nazwy encji statusu i wagi wydruku w Narzędzia deweloperskie -> Stany
+# ==============================================================================
 # alias: "Filament Tracker: Odlicz zużyty filament po wydruku (H2S)"
 # description: "Po zakończeniu wydruku na Bambu Lab H2S wysyła zużytą wagę do filament.2mtech.pl"
 # mode: single
 # trigger:
 #   - platform: state
-#     entity_id: sensor.h2s_current_stage
+#     entity_id: sensor.h2s_0938bj660401093_current_stage
 #     from: "running"
 #     to: "finish"
 # condition:
 #   - condition: numeric_state
-#     entity_id: sensor.h2s_print_weight
+#     entity_id: sensor.h2s_0938bj660401093_print_weight
 #     above: 0
 # action:
 #   - variables:
-#       tray_idx: "{{ states('sensor.h2s_active_tray_index') | int(-1) }}"
+#       tray_idx: "{{ states('sensor.h2s_0938bj660401093_aktywny_slot') | int(-1) }}"
 #       ams_slot: >
 #         {% if tray_idx in [0, 1, 2, 3] %}
 #           AMS1_{{ tray_idx + 1 }}
 #         {% elif tray_idx in [4, 5, 6, 7] %}
 #           AMS2_{{ tray_idx - 3 }}
+#         {% elif tray_idx == 128 %}
+#           AMS_HT
 #         {% elif tray_idx == 254 %}
 #           EXTERNAL
 #         {% else %}
 #           ""
 #         {% endif %}
-#       grams: "{{ states('sensor.h2s_print_weight') | round(0, 'ceil') | int(0) }}"
+#       grams: "{{ states('sensor.h2s_0938bj660401093_print_weight') | round(0, 'ceil') | int(0) }}"
 #   - if:
 #       - condition: template
 #         value_template: "{{ ams_slot != '' and grams > 0 }}"
 #     then:
-#       - service: rest_command.filament_tracker_consume
+#       - action: rest_command.filament_tracker_consume
 #         data:
 #           ams_slot: "{{ ams_slot }}"
 #           grams: "{{ grams }}"

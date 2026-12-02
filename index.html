@@ -139,6 +139,37 @@
             </button>
         </div>
 
+        <!-- Panel: Aktualny stan slotów AMS z Home Assistant -->
+        <section id="amsLiveSection" class="hidden mb-4 bg-slate-900/80 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+            <div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-900/95">
+                <button type="button" id="btnToggleAmsPanel" onclick="toggleAmsPanel()" class="flex items-center gap-2 text-left group">
+                    <div class="w-7 h-7 rounded-lg bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0">
+                        <i data-lucide="layers" class="w-4 h-4"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2 flex-wrap">
+                            <span class="text-xs font-bold text-slate-100 group-hover:text-cyan-400 transition-colors">Stan AMS (Home Assistant)</span>
+                            <span id="amsSummaryBadge" class="text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 border border-slate-700">Brak danych</span>
+                        </div>
+                        <p id="amsLastSyncText" class="text-[10px] text-slate-500">Automatyczna synchronizacja z drukarki H2S</p>
+                    </div>
+                    <i id="amsToggleIcon" data-lucide="chevron-down" class="w-4 h-4 text-slate-400 ml-1 transition-transform"></i>
+                </button>
+
+                <div class="flex items-center gap-2">
+                    <button type="button" id="btnRefreshAmsFromHa" onclick="refreshAmsFromHa()"
+                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-medium transition-colors">
+                        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+                        <span>Synchronizuj z HA</span>
+                    </button>
+                </div>
+            </div>
+
+            <div id="amsLiveBody" class="p-3 sm:p-3.5">
+                <div id="amsSlotsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"></div>
+            </div>
+        </section>
+
         <!-- Pasek filtrów, wyszukiwania i przełączania widoków (Przyklejony / Sticky) -->
         <div class="sticky top-16 z-20 bg-slate-950/95 backdrop-blur-md pt-2 pb-3 -mt-2 mb-4">
             <div class="bg-slate-900/95 border border-slate-800 p-3.5 sm:p-4 rounded-2xl shadow-xl space-y-3 backdrop-blur">
@@ -783,6 +814,6 @@
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- Skrypty aplikacji -->
-    <script src="app.js?v=20261201c"></script>
+    <script src="app.js?v=20261202a"></script>
 </body>
 </html>

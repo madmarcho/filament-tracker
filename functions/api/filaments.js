@@ -5,6 +5,7 @@
 // ==============================================================================
 
 import { ensureAmsSlotColumn, jsonResponse, normalizeAmsSlot } from '../../lib/d1-schema.js';
+import { bindSpoolToAmsSlot } from '../../lib/ams-sync.js';
 
 export async function onRequestGet(context) {
     const { env } = context;
@@ -72,6 +73,10 @@ export async function onRequestPost(context) {
             amsSlot,
             body.notes ? String(body.notes).trim() : null
         ).run();
+
+        if (amsSlot) {
+            await bindSpoolToAmsSlot(env.DB, amsSlot, id);
+        }
 
         const createdItem = {
             id,

@@ -5,6 +5,7 @@
 // ==============================================================================
 
 import { ensureAmsSlotColumn, jsonResponse, normalizeAmsSlot } from '../../../lib/d1-schema.js';
+import { bindSpoolToAmsSlot } from '../../../lib/ams-sync.js';
 
 export async function onRequestPut(context) {
     const { params, request, env } = context;
@@ -35,6 +36,7 @@ export async function onRequestPut(context) {
         }
 
         // Pełna aktualizacja formularza
+        const newAmsSlot = normalizeAmsSlot(body.ams_slot);
         await env.DB.prepare(`
             UPDATE filaments SET
                 manufacturer = ?,
@@ -65,10 +67,18 @@ export async function onRequestPut(context) {
             body.temp_nozzle ? String(body.temp_nozzle).trim() : null,
             body.temp_bed ? String(body.temp_bed).trim() : null,
             body.status || 'W użyciu',
-            normalizeAmsSlot(body.ams_slot),
+            newAmsSlot,
             body.notes ? String(body.notes).trim() : null,
             id
         ).run();
+
+        if (newAmsSlot) {
+            await bindSpoolToAmsSlot(env.DB, newAmsSlot, id);
+        } else {
+            await env.DB.prepare(
+                "UPDATE ams_live_slots SET matched_spool_id = NULL, match_confidence = CASE WHEN empty = 1 THEN 'empty' ELSE 'unmatched' END WHERE matched_spool_id = ?"
+            ).bind(id).run();
+        }
 
         return jsonResponse({ success: true, id });
     } catch (err) {
@@ -85,7 +95,13 @@ export async function onRequestDelete(context) {
     }
 
     try {
-        await env.DB.prepare('DELETE FROM filaments WHERE id = ?').bind(id).run();
+        await ensureAmsSlotColumn(env.DB);
+        await env.DB.batch([
+            env.DB.prepare('DELETE FROM filaments WHERE id = ?').bind(id),
+            env.DB.prepare(
+                "UPDATE ams_live_slots SET matched_spool_id = NULL, match_confidence = CASE WHEN empty = 1 THEN 'empty' ELSE 'unmatched' END WHERE matched_spool_id = ?"
+            ).bind(id)
+        ]);
         return jsonResponse({ success: true, id });
     } catch (err) {
         return jsonResponse({ error: 'Błąd usuwania: ' + err.message }, 500);
