@@ -37,6 +37,13 @@ export async function onRequestPut(context) {
 
         // Pełna aktualizacja formularza
         const newAmsSlot = normalizeAmsSlot(body.ams_slot);
+        let newLocation = String(body.location || '').trim();
+        if (newAmsSlot) {
+            newLocation = 'AMS';
+        } else if (!newLocation || newLocation.toUpperCase() === 'AMS') {
+            newLocation = 'Nieprzypisana';
+        }
+
         await env.DB.prepare(`
             UPDATE filaments SET
                 manufacturer = ?,
@@ -60,7 +67,7 @@ export async function onRequestPut(context) {
             body.version ? String(body.version).trim() : null,
             String(body.color_name).trim(),
             body.color_hex || '#3b82f6',
-            String(body.location || 'Domyślna').trim(),
+            newLocation,
             parseInt(body.weight_total) || 1000,
             body.weight_current !== undefined ? parseInt(body.weight_current) : 1000,
             parseInt(body.weight_spool) || 220,
