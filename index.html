@@ -485,17 +485,17 @@
                     <div class="grid grid-cols-3 gap-2">
                         <div>
                             <label class="block text-[11px] text-slate-400 mb-0.5">Początkowa netto</label>
-                            <input type="number" id="formWeightTotal" value="1000" step="50"
+                            <input type="number" id="formWeightTotal" value="1000" min="0" step="1"
                                 class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-cyan-500">
                         </div>
                         <div>
                             <label class="block text-[11px] text-slate-400 mb-0.5">Pozostało netto</label>
-                            <input type="number" id="formWeightCurrent" value="1000" step="10"
+                            <input type="number" id="formWeightCurrent" value="1000" min="0" step="1"
                                 class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-bold text-cyan-400 focus:outline-none focus:border-cyan-500">
                         </div>
                         <div>
                             <label class="block text-[11px] text-slate-400 mb-0.5">Tara szpuli (pusta)</label>
-                            <input type="number" id="formWeightSpool" value="220" step="5"
+                            <input type="number" id="formWeightSpool" value="220" min="0" step="1"
                                 class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-400 focus:outline-none focus:border-cyan-500">
                         </div>
                     </div>
@@ -504,7 +504,7 @@
                     <div class="pt-2 border-t border-slate-800 flex items-center justify-between gap-2 text-xs">
                         <span class="text-slate-400 text-[11px]">Zważyłeś całą szpulę na wadze?</span>
                         <div class="flex items-center gap-1.5">
-                            <input type="number" id="calcGrossInput" placeholder="Waga brutto" class="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs">
+                            <input type="number" id="calcGrossInput" min="0" step="1" placeholder="Waga brutto" class="w-24 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs">
                             <button type="button" id="btnCalculateNet" class="px-2 py-1 bg-cyan-600 hover:bg-cyan-500 text-white rounded text-xs font-medium">
                                 Oblicz
                             </button>
@@ -814,6 +814,6 @@
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- Skrypty aplikacji -->
-    <script src="app.js?v=20261202a"></script>
+    <script src="app.js?v=20261203a"></script>
 </body>
 </html>

@@ -264,6 +264,18 @@ function initEventListeners() {
 
     // Synchronizacja pól koloru (próbnik HEX <-> pola R, G, B + wklejanie "R, G, B")
     initColorRgbInputs();
+
+    // Automatyczna zmiana lokalizacji przy wyborze / usunięciu slotu AMS w formularzu
+    document.getElementById('formAmsSlot')?.addEventListener('change', (e) => {
+        const locationInput = document.getElementById('formLocation');
+        if (!locationInput) return;
+        const selectedSlot = e.target.value;
+        if (selectedSlot) {
+            locationInput.value = 'AMS';
+        } else if (!locationInput.value.trim() || locationInput.value.trim().toUpperCase() === 'AMS') {
+            locationInput.value = 'Nieprzypisana';
+        }
+    });
 }
 
 function setViewMode(mode) {
@@ -680,8 +692,8 @@ function createCardHtml(f) {
                 </div>
                 <div class="flex items-center justify-between text-slate-300 gap-1">
                     <span class="text-slate-500">Lokalizacja:</span>
-                    <span class="inline-flex items-center gap-1 text-cyan-400 font-medium truncate max-w-[120px]" title="${escapeHtml(f.location || 'Nieokreślona')}">
-                        <i data-lucide="map-pin" class="w-3 h-3 flex-shrink-0"></i>
+                    <span class="inline-flex items-center gap-1 ${f.location === 'Nieprzypisana' ? 'text-amber-400' : 'text-cyan-400'} font-medium truncate max-w-[120px]" title="${escapeHtml(f.location || 'Nieokreślona')}">
+                        <i data-lucide="${f.location === 'Nieprzypisana' ? 'help-circle' : 'map-pin'}" class="w-3 h-3 flex-shrink-0"></i>
                         <span class="truncate">${escapeHtml(f.location || 'Nieokreślona')}</span>
                     </span>
                 </div>
@@ -759,10 +771,10 @@ function createTableRowHtml(f) {
             <span class="font-bold text-slate-100">${escapeHtml(f.material)}</span>
             ${f.version ? `<span class="ml-1.5 text-xs text-slate-400">(${escapeHtml(f.version)})</span>` : ''}
         </td>
-        <td class="p-4 whitespace-nowrap text-cyan-400">
+        <td class="p-4 whitespace-nowrap ${f.location === 'Nieprzypisana' ? 'text-amber-400' : 'text-cyan-400'}">
             <div class="flex items-center gap-1.5">
-                <span class="inline-flex items-center gap-1 text-xs">
-                    <i data-lucide="map-pin" class="w-3 h-3"></i>
+                <span class="inline-flex items-center gap-1 text-xs ${f.location === 'Nieprzypisana' ? 'px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/30 font-medium' : ''}">
+                    <i data-lucide="${f.location === 'Nieprzypisana' ? 'help-circle' : 'map-pin'}" class="w-3 h-3"></i>
                     ${escapeHtml(f.location)}
                 </span>
                 ${amsLabel ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/10 text-cyan-300 border border-cyan-500/20 text-[10px] font-semibold">${escapeHtml(amsLabel)}</span>` : ''}
@@ -881,14 +893,22 @@ async function handleSaveFilament(e) {
     const id = document.getElementById('filamentId').value;
     const isEdit = Boolean(id);
 
+    const selectedAmsSlot = document.getElementById('formAmsSlot')?.value || null;
+    let resolvedLocation = document.getElementById('formLocation').value.trim();
+    if (selectedAmsSlot) {
+        resolvedLocation = 'AMS';
+    } else if (!resolvedLocation || resolvedLocation.toUpperCase() === 'AMS') {
+        resolvedLocation = 'Nieprzypisana';
+    }
+
     const payload = {
         manufacturer: document.getElementById('formManufacturer').value.trim(),
         material: document.getElementById('formMaterial').value.trim(),
         version: document.getElementById('formVersion').value.trim() || null,
         color_name: document.getElementById('formColorName').value.trim(),
         color_hex: document.getElementById('formColorHex').value,
-        location: document.getElementById('formLocation').value.trim(),
-        ams_slot: document.getElementById('formAmsSlot')?.value || null,
+        location: resolvedLocation,
+        ams_slot: selectedAmsSlot,
         weight_total: parseInt(document.getElementById('formWeightTotal').value) || 1000,
         weight_current: parseInt(document.getElementById('formWeightCurrent').value) || 0,
         weight_spool: parseInt(document.getElementById('formWeightSpool').value) || 220,
@@ -2313,7 +2333,7 @@ function openAddModalFromAmsSlot(slotKey) {
     document.getElementById('formMaterial').value = guess.material || '';
     document.getElementById('formVersion').value = guess.version || '';
     syncColorInputsFromHex(slot.color_hex || '#3b82f6');
-    document.getElementById('formLocation').value = formatAmsSlotLabel(slot.slot_key);
+    document.getElementById('formLocation').value = 'AMS';
 
     const amsSelect = document.getElementById('formAmsSlot');
     if (amsSelect) amsSelect.value = slot.slot_key;
