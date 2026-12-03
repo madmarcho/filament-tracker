@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS ams_live_slots (
     matched_spool_id TEXT,
     match_confidence TEXT DEFAULT 'empty',
     candidate_ids TEXT,
+    last_active_at TEXT,
     updated_at TEXT DEFAULT (datetime('now'))
 );
 

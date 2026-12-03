@@ -89,13 +89,16 @@ rest_command:
 # Wklej w UI: Ustawienia -> Automatyzacje -> Utwórz nową -> Edytuj w YAML
 # ==============================================================================
 # alias: "Filament Tracker: Odlicz zużyty filament po wydruku (H2S)"
-# description: "Po zakończeniu wydruku na Bambu Lab H2S wykrywa aktywny slot AMS/External i odejmuje zużytą wagę"
+# description: "Po zakończeniu wydruku na Bambu Lab H2S wykrywa aktywny slot (lub korzysta z ostatnio aktywnego slotu zapamiętanego w Cloudflare D1) i odejmuje zużytą wagę"
 # mode: single
 # trigger:
 #   - platform: state
 #     entity_id: sensor.h2s_0938bj660401093_status_druku
-#     from: "running"
 #     to: "finish"
+#     not_from:
+#       - "unknown"
+#       - "unavailable"
+#       - "offline"
 # condition:
 #   - condition: numeric_state
 #     entity_id: sensor.h2s_0938bj660401093_waga_filamentu
@@ -122,7 +125,7 @@ rest_command:
 #             {% set ns.found = key %}
 #           {% endif %}
 #         {% endfor %}
-#         {# 2. Fallback: encja aktywny_slot (indeks liczbowy lub nazwa) #}
+#         {# 2. Fallback: encja aktywny_slot (indeks liczbowy lub nazwa typu "AMS 1 Slot 1") #}
 #         {% if ns.found == '' %}
 #           {% set raw_idx = states('sensor.h2s_0938bj660401093_aktywny_slot') | lower %}
 #           {% set idx = raw_idx | int(-1) %}
@@ -130,13 +133,21 @@ rest_command:
 #             {% set ns.found = 'AMS1_' ~ (idx + 1) %}
 #           {% elif idx in [4, 5, 6, 7] %}
 #             {% set ns.found = 'AMS2_' ~ (idx - 3) %}
-#           {% elif idx == 128 %}
+#           {% elif idx == 128 or '128' in raw_idx or 'ht' in raw_idx %}
 #             {% set ns.found = 'AMS_HT' %}
-#           {% elif idx == 254 or 'external' in raw_idx %}
+#           {% elif idx == 254 or 'external' in raw_idx or 'zewn' in raw_idx %}
 #             {% set ns.found = 'EXTERNAL' %}
+#           {% else %}
+#             {% for a in [1, 2] %}
+#               {% for s in [1, 2, 3, 4] %}
+#                 {% if ns.found == '' and ('ams ' ~ a ~ ' slot ' ~ s) in raw_idx %}
+#                   {% set ns.found = 'AMS' ~ a ~ '_' ~ s %}
+#                 {% endif %}
+#               {% endfor %}
+#             {% endfor %}
 #           {% endif %}
 #         {% endif %}
-#         {# 3. Fallback: atrybut ams_mapping z nazwy zadania (gdy filament zdążył się cofnąć przed finish) #}
+#         {# 3. Fallback: atrybut ams_mapping z nazwy zadania #}
 #         {% if ns.found == '' %}
 #           {% set mapping = state_attr('sensor.h2s_0938bj660401093_nazwa_zadania', 'ams_mapping') %}
 #           {% if mapping is iterable and mapping is not string %}
@@ -154,11 +165,12 @@ rest_command:
 #             {% endfor %}
 #           {% endif %}
 #         {% endif %}
-#         {{ ns.found }}
+#         {# 4. Ostateczny fallback: "AUTO" -> serwer Cloudflare D1 użyje ostatnio aktywnego slotu z czasu druku #}
+#         {{ ns.found if ns.found != '' else 'AUTO' }}
 #       grams: "{{ states('sensor.h2s_0938bj660401093_waga_filamentu') | float(0) | round(0, 'ceil') | int(0) }}"
 #   - if:
 #       - condition: template
-#         value_template: "{{ ams_slot != '' and grams > 0 }}"
+#         value_template: "{{ grams > 0 }}"
 #     then:
 #       - action: rest_command.filament_tracker_consume
 #         data:
