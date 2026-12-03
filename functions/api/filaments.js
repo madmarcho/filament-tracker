@@ -48,6 +48,7 @@ export async function onRequestPost(context) {
         const id = body.id || crypto.randomUUID();
         const createdAt = body.created_at || new Date().toISOString();
         const amsSlot = normalizeAmsSlot(body.ams_slot);
+        const location = amsSlot ? 'AMS' : (String(body.location || '').trim() || 'Nieprzypisana');
 
         await env.DB.prepare(`
             INSERT INTO filaments (
@@ -63,7 +64,7 @@ export async function onRequestPost(context) {
             body.version ? String(body.version).trim() : null,
             String(body.color_name).trim(),
             body.color_hex || '#3b82f6',
-            String(body.location || 'Domyślna').trim(),
+            location,
             parseInt(body.weight_total) || 1000,
             body.weight_current !== undefined ? parseInt(body.weight_current) : 1000,
             parseInt(body.weight_spool) || 220,
@@ -86,7 +87,7 @@ export async function onRequestPost(context) {
             version: body.version || null,
             color_name: body.color_name,
             color_hex: body.color_hex || '#3b82f6',
-            location: body.location || 'Domyślna',
+            location,
             weight_total: parseInt(body.weight_total) || 1000,
             weight_current: body.weight_current !== undefined ? parseInt(body.weight_current) : 1000,
             weight_spool: parseInt(body.weight_spool) || 220,
