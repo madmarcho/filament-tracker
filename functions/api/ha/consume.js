@@ -1,6 +1,9 @@
 // ==============================================================================
 // Cloudflare Pages Function: /api/ha/consume
 // POST - Odejmuje zużyty filament (w gramach) dla wskazanego slotu AMS lub ID szpuli.
+// Jeśli ams_slot jest puste lub równe "AUTO" (np. gdy drukarka cofnęła filament
+// przed zmianą statusu na "finish"), automatycznie wybiera ostatnio aktywny slot
+// z tabeli ams_live_slots (active=1 lub najnowszy last_active_at).
 // Chronione przez _middleware.js (Authorization: Bearer <HA_API_TOKEN>).
 // ==============================================================================
 
@@ -20,23 +23,70 @@ export async function onRequestPost({ request, env }) {
         const body = await request.json();
 
         const spoolId = body.spool_id ? String(body.spool_id).trim() : null;
-        const amsSlot = normalizeAmsSlot(body.ams_slot);
+        const rawSlot = normalizeAmsSlot(body.ams_slot);
+        let amsSlot = (rawSlot && rawSlot.toUpperCase() !== 'AUTO') ? rawSlot : null;
+        let resolvedVia = spoolId ? 'spool_id' : (amsSlot ? 'explicit' : null);
         const grams = Math.round(Number(body.grams));
 
-        if ((!spoolId && !amsSlot) || !Number.isFinite(grams) || grams <= 0) {
+        if (!Number.isFinite(grams) || grams <= 0) {
             return jsonResponse({
-                error: 'Wymagane jest podanie poprawnego ams_slot (lub spool_id) oraz grams > 0.'
+                error: 'Wymagane jest podanie poprawnej liczby grams > 0.'
             }, 400);
         }
 
-        const spool = spoolId
-            ? await env.DB.prepare('SELECT * FROM filaments WHERE id = ? LIMIT 1').bind(spoolId).first()
-            : await env.DB.prepare(
-                `SELECT * FROM filaments
-                 WHERE ams_slot = ? AND status != 'Pusta'
-                 ORDER BY created_at DESC
-                 LIMIT 1`
-            ).bind(amsSlot).first();
+        // Fallback: jeśli HA nie przesłał ams_slot (filament cofnął się przed "finish"),
+        // użyj ostatnio aktywnego slotu zapamiętanego przez /api/ha/sync-ams
+        let liveSlotRow = null;
+        if (!spoolId && !amsSlot) {
+            liveSlotRow = await env.DB.prepare(`
+                SELECT * FROM ams_live_slots
+                WHERE empty = 0 AND active = 1
+                ORDER BY updated_at DESC
+                LIMIT 1
+            `).first();
+
+            if (liveSlotRow) {
+                amsSlot = liveSlotRow.slot_key;
+                resolvedVia = 'live_active';
+            } else {
+                liveSlotRow = await env.DB.prepare(`
+                    SELECT * FROM ams_live_slots
+                    WHERE empty = 0 AND last_active_at IS NOT NULL
+                    ORDER BY last_active_at DESC
+                    LIMIT 1
+                `).first();
+
+                if (liveSlotRow) {
+                    amsSlot = liveSlotRow.slot_key;
+                    resolvedVia = 'last_active_at';
+                }
+            }
+        }
+
+        if (!spoolId && !amsSlot) {
+            return jsonResponse({
+                error: 'Nie podano ams_slot i brak zapamiętanego ostatnio aktywnego slotu w bazie. Upewnij się, że Automatyzacja A (Synchronizuj sloty AMS) działa podczas druku.'
+            }, 404);
+        }
+
+        let spool = null;
+        if (spoolId) {
+            spool = await env.DB.prepare('SELECT * FROM filaments WHERE id = ? LIMIT 1').bind(spoolId).first();
+        } else {
+            if (liveSlotRow?.matched_spool_id) {
+                spool = await env.DB.prepare(
+                    "SELECT * FROM filaments WHERE id = ? AND status != 'Pusta' LIMIT 1"
+                ).bind(liveSlotRow.matched_spool_id).first();
+            }
+            if (!spool) {
+                spool = await env.DB.prepare(
+                    `SELECT * FROM filaments
+                     WHERE ams_slot = ? AND status != 'Pusta'
+                     ORDER BY created_at DESC
+                     LIMIT 1`
+                ).bind(amsSlot).first();
+            }
+        }
 
         if (!spool) {
             return jsonResponse({
@@ -59,7 +109,8 @@ export async function onRequestPost({ request, env }) {
         return jsonResponse({
             success: true,
             id: spool.id,
-            ams_slot: spool.ams_slot,
+            ams_slot: amsSlot || spool.ams_slot,
+            resolved_via: resolvedVia,
             manufacturer: spool.manufacturer,
             material: spool.material,
             color_name: spool.color_name,
